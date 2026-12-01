@@ -22,7 +22,8 @@ skills/docs/         /masthead:docs: finds the hub's engine and loads that
                      adapter's references for work on a site; routes
                      standing one up or updating it to the two skills above
 scripts/announce.sh  prints masthead's interop announcements (content.routed)
-tests/               unit tests for the scripts (`just test`)
+tests/               unit tests for the scripts (`just test`); tests/browser/
+                     scaffolds a site and drives it in Chromium (`just test-browser`)
 docs/                masthead's own docs site; hand-written pages are tracked,
                      the rest is rendered by `just docs`
 .github/workflows/   shipyard's project, docs deploy, and release workflows
@@ -31,11 +32,15 @@ docs/                masthead's own docs site; hand-written pages are tracked,
 ## Working on it
 
 `just` lists the recipes. `just try` opens a session with this checkout loaded
-as a plugin; `just validate` checks it the way CI does.
+as a plugin; `just check` checks it the way CI does.
 
 The tests run the scripts against throwaway git repos, so they need `git` and
 `jq` on PATH. To run one test:
 `python3 -m unittest discover -s tests -k test_github_scaffold`.
+
+`just test-browser` needs `uv` and the network: it loads the template's CDN
+scripts for real, so run it after changing the template or bumping a plugin.
+Set `MASTHEAD_SHOTS=<dir>` to keep its screenshots.
 
 The docsify template is split into named blocks by `masthead:block` marker
 comments, and every template a site may have been made from is kept in

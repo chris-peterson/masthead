@@ -320,8 +320,24 @@
     .markdown-section .docsify-copy-code-button:hover {
       background: var(--copy-btn-bg-hover);
     }
-    /* Hide the plugin's text spans (label + slide-out "Copied"/"Error"). */
-    .markdown-section .docsify-copy-code-button span { display: none; }
+    /* The icon stands in for the label, but the label stays in the
+       accessibility tree as the button's name: hide it visually, not with
+       display: none. The slide-out "Copied"/"Error" words go entirely; the
+       plugin's own visually-hidden [aria-live] span announces the result. */
+    .markdown-section .docsify-copy-code-button > .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .markdown-section .docsify-copy-code-button > :is(.error, .success) { display: none; }
+    /* The plugin sets outline: 0, which leaves keyboard focus invisible. */
+    .markdown-section .docsify-copy-code-button:focus-visible {
+      outline: 2px solid var(--copy-btn-fg);
+      outline-offset: 2px;
+    }
     /* Icon painted on the button via a mask so state changes recolor it. */
     .markdown-section .docsify-copy-code-button::after {
       content: "";
@@ -780,16 +796,28 @@
     function getMermaidTheme() {
       return document.documentElement.getAttribute('data-theme') === 'light' ? 'default' : 'dark';
     }
+    // Render the page's diagrams in the current theme. mermaid.run skips a
+    // diagram it has already drawn, so each one's source is kept on first
+    // render and put back before a re-render (a theme toggle).
+    function renderMermaid() {
+      if (typeof mermaid === 'undefined') return Promise.resolve();
+      document.querySelectorAll('.mermaid').forEach(function(el) {
+        if (!el.hasAttribute('data-processed')) el.dataset.source = el.innerHTML;
+        else if (el.dataset.source !== undefined) {
+          el.innerHTML = el.dataset.source;
+          el.removeAttribute('data-processed');
+        }
+      });
+      mermaid.initialize({ startOnLoad: false, theme: getMermaidTheme(), look: 'handDrawn' });
+      return mermaid.run({ querySelector: '.mermaid' });
+    }
     function toggleTheme() {
       var html = document.documentElement;
       var current = html.getAttribute('data-theme');
       var next = current === 'light' ? 'dark' : 'light';
       html.setAttribute('data-theme', next);
       localStorage.setItem(window.__themeKey, next);
-      if (typeof mermaid !== 'undefined') {
-        mermaid.initialize({ startOnLoad: false, theme: getMermaidTheme(), look: 'handDrawn' });
-        mermaid.run({ querySelector: '.mermaid' });
-      }
+      renderMermaid();
     }
   </script>
 </head>
@@ -964,10 +992,7 @@
               if (document.title === a.title) document.title = text;
               a.title = text;
             });
-            if (typeof mermaid !== 'undefined') {
-              mermaid.initialize({ startOnLoad: false, theme: getMermaidTheme(), look: 'handDrawn' });
-              mermaid.run({ querySelector: '.mermaid' });
-            }
+            renderMermaid();
           });
         },
         // masthead:block search-plain-text
@@ -1210,9 +1235,9 @@
   <!-- Search (renders in sidebar by default) -->
   <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/plugins/search.min.js"></script>
   <!-- GitHub-style alerts -->
-  <script src="https://unpkg.com/docsify-plugin-flexible-alerts"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify-plugin-flexible-alerts@1"></script>
   <!-- Copy button on every fenced code block -->
-  <script src="https://cdn.jsdelivr.net/npm/docsify-copy-code@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify-copy-code@3"></script>
   <!-- Prism languages — populated by masthead from detected languages -->
 {{PRISM_PLUGINS}}
 {{MERMAID_SCRIPTS}}

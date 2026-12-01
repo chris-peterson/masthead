@@ -83,6 +83,10 @@ async () => {
       if (!t.textContent.trim() || !el || el.closest('svg, script, style, noscript')) continue;
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || !el.getClientRects().length || +cs.opacity === 0) continue;
+      // Text kept for screen readers only (clipped to 1px, or moved off the
+      // left edge) has no contrast to meet.
+      const box = el.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1 || box.right < 0) continue;
       const color = parse(cs.color);
       if (!color) continue;
       const bg = backgroundOf(el);
@@ -187,6 +191,9 @@ async () => {
 
   for (const theme of ['light', 'dark']) {
     html.setAttribute('data-theme', theme);
+    // The first route is usually the one already showing, so visiting it
+    // doesn't redraw its diagrams in the new theme; the page's own helper does.
+    if (typeof renderMermaid === 'function') await renderMermaid();
     let query = '';
     for (const [i, route] of routes.entries()) {
       await visit(route);

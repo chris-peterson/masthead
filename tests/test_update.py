@@ -166,6 +166,47 @@ class UpdateTemplateTest(unittest.TestCase):
         self.assertNotIn("/* old search */", site)
 
 
+class UpdateMermaidSiteTest(unittest.TestCase):
+    """A Mermaid site made from the v0.4.0 template: the scripts block, which
+    init.py fills with Mermaid's tags, takes the template's change cleanly."""
+
+    V0_4_0 = "1d16b4946bd6"
+
+    def setUp(self):
+        self.plugin = Plugin()
+        self.addCleanup(self.plugin.close)
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.repo.write("README.md", "```mermaid\nflowchart LR\n  a --> b\n```\n")
+        blocks = tb.template_blocks(tb.load_history(), self.V0_4_0)
+        self.assertIsNotNone(blocks)
+        self.plugin.use("".join(text for _, text in blocks))
+        r = run(self.plugin.script("init.py"), self.repo.path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.repo.write("docs/favicon.svg", "<svg/>")
+        self.plugin.use((SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8"))
+        self.index = self.repo.path / "docs" / "index.html"
+        # History keeps a template without its stamp line, so stamp the site
+        # the way v0.4.0 did.
+        site = self.index.read_text(encoding="utf-8")
+        stamp = f'  <meta name="generator" content="masthead 0.4.0; template {self.V0_4_0}">\n'
+        site = site.replace('<meta charset="UTF-8">\n', '<meta charset="UTF-8">\n' + stamp, 1)
+        self.assertEqual(tb.read_stamp(site), ("0.4.0", self.V0_4_0))
+        self.index.write_text(site, encoding="utf-8")
+
+    def test_scripts_take_the_template_change_without_a_conflict(self):
+        r = run(self.plugin.script("update.py"), self.repo.path, "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        statuses = {b["block"]: b["status"] for b in json.loads(r.stdout)["template"]["blocks"]}
+        self.assertEqual(statuses.get("scripts"), "upstream")
+        self.assertNotIn("conflict", statuses.values())
+        r = run(self.plugin.script("update.py"), self.repo.path, "--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        site = self.index.read_text(encoding="utf-8")
+        self.assertIn("mermaid/dist/mermaid.min.js", site)
+        self.assertIn("docsify-copy-code@3", site)
+
+
 class UpdateUnstampedTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo()
