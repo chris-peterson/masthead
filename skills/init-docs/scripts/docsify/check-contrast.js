@@ -11,8 +11,9 @@
 //   text  each mermaid node, edge, and subgraph label against the fill it
 //         sits on, which the text walk can't see from inside the <svg>, 4.5:1
 // Search results are checked after a query for the first page heading, and
-// one alert of each flexible-alerts type is added to the first page, since a
-// site rarely uses all five. Serve the page with a cache-busting query
+// one alert of each type is added to the first page, since a site rarely uses
+// all five: docsify 5's callouts and any the site titles in `calloutTitles`, or
+// flexible-alerts' on a docsify 4 site. Serve the page with a cache-busting query
 // (`/?v=<n>#/`): a browser holding the old index.html measures the old CSS.
 async () => {
   const SETTLE_MS = 900;
@@ -178,8 +179,12 @@ async () => {
   const addAlerts = () => {
     const box = document.createElement('div');
     box.dataset.checkContrast = '';
-    box.innerHTML = ['note', 'tip', 'important', 'warning', 'attention']
-      .map((t) => `<div class="alert callout ${t}"><p class="title">${t}</p><p>Sample ${t} body</p></div>`)
+    const v4 = /^4\./.test((window.Docsify && window.Docsify.version) || '');
+    const own = v4 ? [] : Object.keys((window.$docsify && window.$docsify.calloutTitles) || {}).map((t) => t.toLowerCase());
+    box.innerHTML = (v4 ? ['note', 'tip', 'important', 'warning', 'attention'] : ['note', 'tip', 'important', 'warning', 'caution', ...own])
+      .map((t) => v4
+        ? `<div class="alert callout ${t}"><p class="title">${t}</p><p>Sample ${t} body</p></div>`
+        : `<div class="callout ${t}"><span class="callout-title">${t}</span><p>Sample ${t} body</p></div>`)
       .join('');
     section().prepend(box);
   };

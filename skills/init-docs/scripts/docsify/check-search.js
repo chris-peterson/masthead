@@ -62,9 +62,10 @@ async () => {
     input.value = h.text;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(QUERY_MS);
+    // docsify 5 titles a result with p.title over p.content; docsify 4 with an h2 over a p.
     const results = [...document.querySelectorAll('.search .matching-post > a')].map((a) => ({
-      title: (a.querySelector('h2') || a).textContent.trim(),
-      snippet: (a.querySelector('p') || { textContent: '' }).textContent.trim(),
+      title: (a.querySelector('.title, h2') || a).textContent.trim(),
+      snippet: (a.querySelector('.content, p') || { textContent: '' }).textContent.trim(),
       href: a.getAttribute('href') || '',
     }));
     for (const r of results) {
