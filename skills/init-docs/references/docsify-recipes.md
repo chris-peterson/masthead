@@ -97,107 +97,26 @@ Verify by clicking a node with Playwright and reading `getElementById(id).getBou
 
 docsify listens for link clicks on `window`. A delegated `document` click handler that calls `stopPropagation()` on a link (a row anchor that sets the hash itself, a copy-link icon) keeps the click from reaching that listener, so docsify classes the hash change as history navigation and doesn't scroll. On a same-page `?id=` link the page doesn't move at all. Call `preventDefault()` to keep the link from toggling a parent `<summary>`, and let the click propagate.
 
-### Style the search match highlight and clear button
+### Style the search match highlight
 
-Docsify's full-text search ships two rough edges that the base themes don't fix, so any site that restyles the search box has to handle them explicitly:
+docsify 5's search wraps each match in a `<mark>`, colored by the theme's `--mark-bg` and `--mark-color`. The template sets the pair for both modes: Dracula yellow behind the page's dark text in light mode and its background color in dark, which clears AA in each. A site that recolors the highlight sets those two variables rather than styling `mark`, and checks the pair against WCAG AA in both themes (`check-contrast.js` searches for the first page's heading and measures the results).
 
-1. **Match highlight (`.search-keyword`) is low-contrast.** The plugin wraps matches in `<em class="search-keyword">`; the fill and text color come from whatever the theme/highlighter defaults to. On docsify-themeable + dracula-prism that lands as amber text on a `#FFCB6B` yellow fill, which is close to illegible. Set both explicitly: dark text on the accent (or accent text with no fill), and verify the pair against WCAG AA.
-2. **Clear (`×`) button sits as a static block *past* the input**, not inside it, so it collides with a custom-bordered input and floats out of vertical center. Seat it with `position: absolute` inside a `position: relative` `.input-wrap`, and reserve right-padding on the input so the query text doesn't run under it. Its SVG is a `<circle fill="#ccc">` + white `×` strokes, and docsify-themeable paints search-box SVGs with `fill/stroke: … !important`, so recoloring the icon needs `!important` too.
+The clear button needs nothing: docsify 5 draws it inside the input's right edge, in `--theme-color`. (docsify 4's sat as a block past the input, with an SVG its theme painted `!important`; a docsify 4 site's restyle of it is one of the local edits the move to 5 drops.)
 
-```css
-/* Readable highlight: dark text on the accent, not the theme default */
-.search .matching-post .search-keyword,
-.search .search-keyword {
-  color: var(--base-background-color) !important;
-  background: var(--link-color) !important;
-  padding: 0 3px; border-radius: 3px; font-style: normal;
-}
-/* Seat the clear button inside the input's right edge; restyle its icon */
-.search .input-wrap { position: relative; }
-.search .clear-button {
-  position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
-  width: auto; height: auto; padding: 0; margin: 0; cursor: pointer;
-}
-.search input { padding-right: 34px; }
-.search .clear-button svg circle { fill: transparent !important; }
-.search .clear-button svg path { stroke: var(--search-icon-color) !important; }
-.search .clear-button:hover svg path { stroke: var(--link-color) !important; }
-```
-
-Verify both in a browser (Playwright): read the computed `background`/`color` on `.search-keyword` and the clear button's `getBoundingClientRect()` vs the input's. A screenshot misses the `!important` override and the off-by-a-few-px vertical centering. And remember docsify caches `index.html`: test a restyle on a fresh port or with a cache-busting query, or the old CSS silently masks the fix.
+Verify in a browser (Playwright), and remember docsify caches `index.html`: test a restyle on a fresh port or with a cache-busting query, or the old CSS silently masks the fix.
 
 ### Search indexes the raw markdown: hand it the rendered text instead
 
 The search plugin builds its index from `marked.lexer` tokens and stores each block's `token.text`, which is the block's markdown source. Every result it draws inherits that:
 
 1. **Snippets show markdown links, backticks, bold, and raw HTML.** The plugin cuts each snippet from that source and joins several fragments with `...`, so a link or a tag can also be cut partway through.
-2. **A heading that is a link gets a raw title and a slug no heading has.** `##### [`beacon`](https://…)` indexes with the title ``[`beacon`](https://…)`` and slugifies that whole string, so the result links to `?id=beaconhttpschris-petersongithubiobeacon` while the rendered heading's id is `beacon`. The hit looks right and lands nowhere. Catalog pages whose entries are linked headings are exactly this shape.
-3. **An HTML heading slugs from its markup**, so the home H1 carrying an inline logo gets an id built from the `<img>` attributes.
+2. **A heading that is a link, or carries a tag, gets a raw title.** `##### [`beacon`](https://…)` indexes with the title ``[`beacon`](https://…)``. On docsify 4 it was worse: the plugin slugified that whole string, so the result linked to `?id=beaconhttpschris-petersongithubiobeacon` while the rendered heading's id was `beacon`, and the hit landed nowhere. docsify 5 slugs the page's heading and the index's from the same markdown source with link syntax and tags stripped, so the ids agree; the title is still raw. Catalog pages whose entries are linked headings are exactly this shape.
 
-Fix it where the index is built, not in the results panel. The plugin reads `window.marked.lexer` when it indexes a page, so give it a lexer whose tokens carry the text the page renders: render each block, take its `textContent`, and let the plugin cut, escape, and highlight that. A heading's plain text slugs to the id docsify gives it, because docsify's `slugify` strips the tags from the rendered heading before slugging it (4.13). The one place the two part is a heading that renders with a tag: `slugify` trims before it strips, so `<img …> Name` keeps its space and gets the id `-name`. When the page's id differs from what the plugin slugs from the plain text, the lexer appends docsify's own `:id=` heading option carrying the page's id, which the plugin honors.
+Fix it where the index is built, not in the results panel. The plugin reads `window.marked.lexer` when it indexes a page, so give it a lexer whose tokens carry the text the page renders: render each block, take its `textContent`, and let the plugin cut, escape, and highlight that. Once a heading's text is plain, the plugin slugs the plain text, which can differ from the id docsify gave the heading: docsify 5 trims a heading's source before it strips the tags, so `<img …> Name` keeps its space and gets the id `-name`, where `Name` slugs to `name`. When they differ, the lexer appends docsify's own `:id=` heading option carrying the page's id, which the plugin honors.
 
 Pages are unaffected: docsify renders them through the `marked` it captured at startup, so swapping the `window.marked` object changes only what search sees.
 
-The template (`assets/index.html`) ships this plugin, so only a site generated before it needs the block below added (replacing an older `searchResultLinks` results-panel rewrite, where a site has one):
-
-```js
-function searchPlainText(hook) {
-  hook.init(function () {
-    var marked = window.marked;
-    var lex = marked.lexer;
-    function text(html) {
-      return new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
-    }
-    // docsify slugs a heading's rendered HTML, trimming it before it
-    // strips the tags, so <img> Name gets the id "-name" where the plain
-    // text would slug to "name". These are its slugify rules without the
-    // per-page counter, which the index's own slugify still applies.
-    var SLUG_PUNCT = /[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@[\]^`{|}~]/g;
-    function pageId(html) {
-      return html.trim().replace(/[A-Z]+/g, function (s) { return s.toLowerCase(); })
-        .replace(/<[^>]+>/g, '').replace(SLUG_PUNCT, '')
-        .replace(/\s/g, '-').replace(/-+/g, '-').replace(/^(\d)/, '_$1');
-    }
-    // The plugin slugs a heading as slugify(escapeHtml(text)) with this escape.
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-      });
-    }
-    function heading(md) {
-      // Inline only: the heading renderer advances docsify's slug
-      // counter, which would shift every indexed id to "<id>-1".
-      var html = marked.parseInline(md);
-      var plain = text(html);
-      var id = pageId(html);
-      // An author's own :id= stays in the text, where docsify and the plugin both read it.
-      if (/(^|\s):id=/.test(plain) || id === pageId(escapeHtml(plain))) return plain;
-      // The plugin reads an option's value only up to the first character outside [\w%-].
-      if (/^[\w%-]+$/.test(id)) return plain + ' :id=' + id;
-      console.error('searchPlainText: search cannot link to the heading id "' + id + '"');
-      return plain;
-    }
-    // docsify's renderer, except that a heading nested in a blockquote or list
-    // renders as bare text: docsify's heading renderer would advance its slug
-    // counter and add the heading to the page's table of contents.
-    function block(md) {
-      var renderer = Object.create(marked.defaults.renderer);
-      renderer.heading = function (text) { return '<p>' + text + '</p>\n'; };
-      return marked(md, { renderer: renderer });
-    }
-    function lexer(src, options) {
-      var tokens = lex(src, options);
-      tokens.forEach(function (token) {
-        if (token.type === 'heading') token.text = heading(token.text);
-        else if (token.type === 'code') token.text = token.lang === 'mermaid' ? '' : token.text;
-        else if (token.type !== 'space') token.text = text(block(token.raw));
-      });
-      return tokens;
-    }
-    window.marked = Object.assign(function () { return marked.apply(this, arguments); }, marked, { lexer: lexer });
-  });
-}
-```
+The template ships this as its `search-plain-text` block, and `/masthead:update-docs` carries it into a site made before it; read the block there rather than copying it from here. It is written against docsify 5's `marked`, whose renderer methods take a token: a docsify 4 site's copy, written for `heading(text)`, indexes a heading nested in a quote as `[object Object]` once the site moves to 5.
 
 Four traps, each found by running `scripts/docsify/check-search.js`:
 
@@ -211,8 +130,8 @@ Three more that `check-search.js` can't see, because it skips H1s, pages outside
 
 - **Append `:id=` only when the ids differ.** The plugin reads an option's value up to the first character outside `[\w%-]`, so an id carrying `↗` or an accented letter comes back cut short. Such a heading's plain text already slugs to the page's id, so it needs no option; the lexer logs the rare one that needs an option it can't carry.
 - **Render nested headings without docsify's heading renderer.** A `> ## Note` inside a blockquote or list goes through it when its block renders, which advances the slug count and adds the heading to the page's table of contents.
-- **Set `search.namespace`, and change it when what gets indexed changes.** The plugin caches its index in localStorage for `maxAge` (a day by default), so a returning reader keeps the old index until it expires.
-- **Start `search.namespace` with `location.pathname`.** The plugin stores the index under `docsify.search.index/<namespace>`, and localStorage is per origin. GitLab Pages serves a group's sites and each site's preview deployments from one origin (`<group>.pages.<host>/<project>/`), so a fixed name lets one site, or a preview, serve another's cached index.
+- **Set `search.namespace`, and change it when what gets indexed changes.** The plugin caches its index in the browser (IndexedDB on docsify 5, localStorage on 4) for `maxAge` (a day by default), so a returning reader keeps the old index until it expires.
+- **Start `search.namespace` with `location.pathname`.** The plugin keys the index by `docsify.search.index/<namespace>`, and browser storage is per origin. GitLab Pages serves a group's sites and each site's preview deployments from one origin (`<group>.pages.<host>/<project>/`), so a fixed name lets one site, or a preview, serve another's cached index.
 
 What's left is docsify's own: it cuts the snippet from the HTML-escaped string, so a cut can land inside `&lt;` and leave `lt;` at a fragment's edge. That needs a change to the plugin, not to its input.
 

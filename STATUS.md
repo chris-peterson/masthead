@@ -3,10 +3,10 @@
 Tracking status of the requirements declared in [`SPEC.md`](SPEC.md).
 Maintained by `/sextant:spec-status`.
 
-**Last audit:** 2026-11-25
+**Last audit:** 2026-12-01
 **Spec version:** unversioned
-**Plugin version:** 0.2.0
-**Coverage:** 76 Covered, 0 Partial, 0 Missing/Contradicts
+**Plugin version:** 0.4.0
+**Coverage:** 80 Covered, 0 Partial, 0 Missing/Contradicts
 
 The first 42 requirements were reverse-engineered from the code as it stood at
 v0.1.0. SCAFFOLD-15 and PUBLISH-06 through PUBLISH-14 were added with the change
@@ -24,13 +24,13 @@ that implements them.
 | CONTENT-01..04 | 4 | All Covered | `skills/init-docs/SKILL.md` (steps 5 to 8) |
 | PUBLISH-01..14 | 14 | All Covered | `skills/init-docs/scripts/docsify/init.py` (`write_ci`, `gitlab_pages_job`, `pages_links`, `gitlab_namespace_site`, `profile_page`, `main`); `skills/init-docs/scripts/gitlab_pages.py`; `skills/init-docs/references/ci-integration.md`; `skills/init-docs/SKILL.md` (steps 3 and 9) |
 | CHECK-01..04 | 4 | All Covered | `skills/init-docs/SKILL.md` (10. Preview and verify); `skills/init-docs/scripts/docsify/check-search.js`, `check-contrast.js` |
-| MAINTAIN-01..02 | 2 | All Covered | `skills/init-docs/scripts/docsify/init.py` (`main`, `--force`); `skills/init-docs/SKILL.md` (When the hub needs changes later) |
-| UPDATE-01..12 | 12 | All Covered | `skills/init-docs/scripts/docsify/update.py` (`main`, `recover_values`, `compare_template`, `classify`, `merge`, `stamp`); `template_blocks.py` (`split_blocks`, `record`, `template_blocks`); `skills/update-docs/SKILL.md` (UPDATE-05's classification, UPDATE-06's choice, UPDATE-09 to UPDATE-12); `tests/test_update.py` |
-| LINT-01..10 | 10 | All Covered | `skills/init-docs/scripts/docsify/update.py` (`find_issues`, `parse_sidebar`, `resolve`, `exists_exact`, `links`); `tests/test_update.py` (`FindingsTest`) |
+| MAINTAIN-01..03 | 3 | All Covered | `skills/init-docs/scripts/docsify/init.py` (`main`, `--force`); `skills/init-docs/SKILL.md` (When the hub needs changes later); `skills/docs/SKILL.md` (Check the engine's version before the work) |
+| UPDATE-01..13 | 13 | All Covered | `skills/init-docs/scripts/docsify/update.py` (`main`, `recover_values`, `compare_template`, `classify`, `merge`, `stamp`, `engine_major`, `engine_moves`); `template_blocks.py` (`split_blocks`, `record`, `template_blocks`); `skills/update-docs/SKILL.md` (UPDATE-05's classification, UPDATE-06's choice, UPDATE-09 to UPDATE-12, A move to a newer docsify); `tests/test_update.py` (`UpdateFromDocsify4Test`, `EngineTest`) |
+| LINT-01..12 | 12 | All Covered | `skills/init-docs/scripts/docsify/update.py` (`find_issues`, `parse_sidebar`, `resolve`, `exists_exact`, `links`, `alert_markers`, `page_ids`, `slugify5`); `tests/test_update.py` (`FindingsTest`) |
 
 Requirements that SKILL.md carries (AUDIENCE, CONTENT, CHECK-01, CHECK-04,
 PUBLISH-09, PUBLISH-10's README link, PUBLISH-12's confirmation,
-PUBLISH-13, and UPDATE-05's classification, UPDATE-06's choice, and UPDATE-09 to
+PUBLISH-13, MAINTAIN-03, and UPDATE-05's classification, UPDATE-06's choice, and UPDATE-09 to
 UPDATE-12) are instructions to the model running the skill. No test exercises them; they're Covered by the instruction being
 there.
 
@@ -45,6 +45,10 @@ different granularity, add `**Evidence pointers:** line` (or `anchor`, `file`,
 `directory`) to the metadata block above.
 
 ## Audit history
+
+### 2026-12-01 — Coverage refresh (spec-status)
+
+STATUS.md updated: +4 IDs (MAINTAIN-03, UPDATE-13, LINT-11, LINT-12), all Covered; plugin version 0.2.0 → 0.4.0.
 
 ### 2026-11-25: Linked section headings
 

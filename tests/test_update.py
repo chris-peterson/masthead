@@ -99,7 +99,7 @@ class UpdateTemplateTest(unittest.TestCase):
         current = (SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8")
         old = drop_block(current, "page-toc")
         old = edit_block(old, "copy-button", "/* ── Copy button", "/* ── Copy button (old)")
-        old = edit_block(old, "search", ".sidebar {", ".sidebar { /* old search */")
+        old = edit_block(old, "search", ".sidebar .search {", ".sidebar .search { /* old search */")
         self.current = current
         self.plugin.use(old)
         r = run(self.plugin.script("init.py"), self.repo.path)
@@ -109,7 +109,7 @@ class UpdateTemplateTest(unittest.TestCase):
         self.index = self.repo.path / "docs" / "index.html"
         site = self.index.read_text(encoding="utf-8")
         site = edit_block(site, "sidebar-layout", ".sidebar {", ".sidebar { /* ours */")
-        site = edit_block(site, "search", ".sidebar {", ".sidebar { /* our search */")
+        site = edit_block(site, "search", ".sidebar .search {", ".sidebar .search { /* our search */")
         self.index.write_text(site, encoding="utf-8")
 
     def update(self, *flags):
@@ -207,6 +207,74 @@ class UpdateMermaidSiteTest(unittest.TestCase):
         self.assertIn("docsify-copy-code@3", site)
 
 
+class UpdateFromDocsify4Test(unittest.TestCase):
+    """A site made from the v0.4.0 template, on docsify 4, with an edit of its
+    own, brought onto the current template's docsify 5."""
+
+    V0_4_0 = "1d16b4946bd6"
+
+    def setUp(self):
+        self.plugin = Plugin()
+        self.addCleanup(self.plugin.close)
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        blocks = tb.template_blocks(tb.load_history(), self.V0_4_0)
+        self.plugin.use("".join(text for _, text in blocks))
+        r = run(self.plugin.script("init.py"), self.repo.path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.repo.write("docs/favicon.svg", "<svg/>")
+        self.plugin.use((SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8"))
+        self.index = self.repo.path / "docs" / "index.html"
+        site = self.index.read_text(encoding="utf-8")
+        stamp = f'  <meta name="generator" content="masthead 0.4.0; template {self.V0_4_0}">\n'
+        site = site.replace('<meta charset="UTF-8">\n', '<meta charset="UTF-8">\n' + stamp, 1)
+        site = edit_block(site, "palettes", "--dracula-pink:       #ff79c6;", "--dracula-pink:       #ff80c0;")
+        self.index.write_text(site, encoding="utf-8")
+
+    def update(self, *flags):
+        return run(self.plugin.script("update.py"), self.repo.path, *flags)
+
+    def test_reports_the_move_and_the_blocks_it_keeps(self):
+        r = self.update("--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        engine = json.loads(r.stdout)["template"]["engine"]
+        self.assertEqual(engine, {"site": 4, "template": 5, "kept": ["palettes"]})
+        r = self.update()
+        self.assertIn("Engine:    docsify 4; the template is on docsify 5", r.stdout)
+        self.assertIn("check each still works there: palettes", r.stdout)
+        self.assertEqual(self.update("--check").returncode, 1)
+
+    def test_apply_moves_the_site_to_docsify_5(self):
+        r = self.update("--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        site = self.index.read_text(encoding="utf-8")
+        self.assertIn("docsify@5/dist/docsify.min.js", site)
+        for gone in ("docsify@4", "docsify-themeable", "flexible-alerts", "sidebar-collapse", "sidebarDisplayLevel"):
+            self.assertNotIn(gone, site)
+        self.assertIn("#ff80c0", site)
+        r = self.update("--json")
+        report = json.loads(r.stdout)["template"]
+        self.assertEqual(report["engine"], {"site": 5, "template": 5})
+        self.assertEqual({b["block"]: b["status"] for b in report["blocks"]}, {"palettes": "local"})
+        self.assertEqual(self.update("--check").returncode, 0)
+
+
+class EngineTest(unittest.TestCase):
+    def test_reads_the_major_off_the_core_script(self):
+        import update  # noqa: E402  (on the path through template_blocks' directory)
+        cases = {
+            '<script src="https://cdn.jsdelivr.net/npm/docsify@5/dist/docsify.min.js"></script>': 5,
+            '<script src="//cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>': 4,
+            '<script src="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/docsify.js"></script>': 4,
+            '<script src="//cdn.jsdelivr.net/npm/docsify/lib/docsify.min.js"></script>': 4,
+            '<script src="https://unpkg.com/docsify/dist/docsify.min.js"></script>': 5,
+            '<script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/plugins/search.min.js"></script>': None,
+        }
+        for html, major in cases.items():
+            with self.subTest(html=html):
+                self.assertEqual(update.engine_major(html), major)
+
+
 class UpdateUnstampedTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo()
@@ -278,7 +346,7 @@ class FindingsTest(unittest.TestCase):
             "- [Guide](/guide.md)",               # ... a linked section with children: 08a
             "  - [Users](/users.md)",
             "  - [Again](/users.md)",             # shares an href: 08b
-            "- [Setup](/?id=setup)",              # a section on the home route: 08c
+            "- [Setup](/?id=setup)",              # a section on the home route: 08c, and no such heading: 12
             "  - [Step](/guide.md#step)",
             "- [Gone](/missing.md)",              # 08d
             "- [Case](/Guide.md)",                # 08d, case only
@@ -287,9 +355,10 @@ class FindingsTest(unittest.TestCase):
         self.assertIn(("LINT-02", "docs/_sidebar.md", 3), got)
         self.assertIn(("LINT-03", "docs/_sidebar.md", 5), got)
         self.assertIn(("LINT-04", "docs/_sidebar.md", 6), got)
+        self.assertIn(("LINT-12", "docs/_sidebar.md", 6), got)
         self.assertIn(("LINT-05", "docs/_sidebar.md", 8), got)
         self.assertIn(("LINT-05", "docs/_sidebar.md", 9), got)
-        self.assertEqual(len(got), 5, got)
+        self.assertEqual(len(got), 6, got)
 
     def test_linked_section_headings(self):
         self.repo.write("docs/changelog.md", "# Changelog\n")
@@ -341,6 +410,80 @@ class FindingsTest(unittest.TestCase):
         (self.repo.path / "docs" / "favicon.svg").unlink()
         rules = [f[0] for f in self.findings()]
         self.assertEqual(sorted(rules), ["LINT-07", "LINT-09"])
+
+    def test_alerts_docsify_5_does_not_render(self):
+        self.repo.write("docs/_sidebar.md", "- [Home](/README.md)\n- [Notes](/notes.md)\n")
+        self.repo.write("docs/notes.md", "\n".join([
+            "# Notes",
+            "> [!NOTE]",                          # GitHub's: fine
+            "> Fine.",
+            "> [!ATTENTION]",                     # flexible-alerts' type: 11
+            "> [!tip|label:Heads up]",            # an option: 11
+            "- > [!WARNING|style:flat]",          # a quote in a list item: 11
+            "```",
+            "> [!ATTENTION]",                     # in a fence: fine
+            "```",
+        ]) + "\n")
+        got = self.findings()
+        self.assertEqual(got, [("LINT-11", "docs/notes.md", n) for n in (4, 5, 6)])
+
+    def test_a_site_titled_alert_type_renders(self):
+        index = self.repo.path / "docs" / "index.html"
+        index.write_text(index.read_text(encoding="utf-8").replace(
+            "relativePath: true,", "relativePath: true,\n      calloutTitles: { Deprecated: 'Deprecated' },"),
+            encoding="utf-8")
+        self.repo.write("docs/_sidebar.md", "- [Home](/README.md)\n- [Notes](/notes.md)\n")
+        self.repo.write("docs/notes.md", "\n".join([
+            "# Notes",
+            "> [!DEPRECATED]",                    # titled by the site: fine
+            "> Use `plan` instead.",
+            "> [!deprecated|label:Old]",          # titled, but an option: 11
+            "> [!EXPERIMENTAL]",                  # not titled: 11
+        ]) + "\n")
+        got = self.findings()
+        self.assertEqual(got, [("LINT-11", "docs/notes.md", n) for n in (4, 5)])
+
+    def test_links_to_heading_ids_docsify_5_does_not_give(self):
+        self.repo.write("docs/_sidebar.md", "- [Home](/README.md)\n- [Deploy](/deploy.md)\n")
+        self.repo.write("docs/deploy.md", "\n".join([
+            "# Deploy",
+            "## Build & deploy",                      # docsify 4: build-amp-deploy; 5: build--deploy
+            "## Plan - then build",                   # 4: plan-then-build; 5: plan---then-build
+            "## What's new?",                         # 4: what39s-new; 5: whats-new
+            "## Read the [glossary](deploy.md)",      # read-the-glossary on both
+            "## Rollback :id=undo",                   # the author's own id
+            "## Notes",
+            "## Notes",                               # a repeat: notes-1
+            '<a id="pinned"></a>',
+            "```",
+            "## Not a heading",
+            "```",
+            "[a](?id=build-amp-deploy)",              # 12, near build--deploy
+            "[b](?id=build--deploy)",
+            "[c](/deploy.md?id=plan-then-build)",     # 12
+            "[d](#/deploy?id=whats-new)",
+            "[e](deploy.md?id=read-the-glossary)",
+            "[f](?id=undo) [g](?id=notes-1) [h](?id=pinned)",
+            "[i](?id=not-a-heading)",                 # 12: fenced
+        ]) + "\n")
+        got = self.findings()
+        self.assertEqual(got, [("LINT-12", "docs/deploy.md", n) for n in (13, 15, 19)])
+        r = run(UPDATE, self.repo.path)
+        self.assertIn("docsify 5 gives docs/deploy.md no id `build-amp-deploy` (nearest: `build--deploy`)", r.stdout)
+
+    def test_slugify5_matches_docsify(self):
+        import update  # noqa: E402
+        # Each pair as docsify 5.1.0 renders it (checked in a browser).
+        cases = {
+            "Plain heading": "plain-heading", "Build & deploy": "build--deploy",
+            "Plan - then build": "plan---then-build", "🚀 Launch": "-launch",
+            "Read the [glossary](glossary.md)": "read-the-glossary", "`--dry-run` flag": "--dry-run-flag",
+            "What's new?": "whats-new", "Café menu": "café-menu", "Step 1: install": "step-1-install",
+            "C# and .NET": "c-and-net",
+        }
+        for heading, slug in cases.items():
+            with self.subTest(heading=heading):
+                self.assertEqual(update.slugify5(heading), slug)
 
     def test_spec_copy_counts_as_present(self):
         self.repo.write("SPEC.md", "# Spec\n")
