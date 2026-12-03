@@ -332,13 +332,16 @@ with them, and reports how the site differs from it, writing nothing unless
 `--apply` is passed.
 
 #### `UPDATE-04`
-Where the site carries a stamp, the update script shall classify each difference
-from the current template as an upstream change or a local edit.
+Where the site carries a stamp, the update script shall fetch the template the
+stamp names from that release's tag and, when its fingerprint matches the
+stamp's, classify each difference from the current template as an upstream
+change or a local edit.
 
 #### `UPDATE-05`
-If the site carries no stamp, then the update script shall report every
-difference unclassified, and masthead shall classify them by reading the
-template notes before proposing any change.
+If the site carries no stamp, or the template its stamp names can't be fetched
+or doesn't match the stamp's fingerprint, then the update script shall report
+every difference unclassified with a note naming the cause, and masthead shall
+classify them by reading the template notes before proposing any change.
 
 #### `UPDATE-06`
 When applying a template update, masthead shall carry every upstream change into

@@ -32,7 +32,8 @@ things:
   the current template with them, and compares the two block by block. The
   template is split into named blocks by `masthead:block` marker comments, and
   every site masthead generates carries them, along with a stamp naming the
-  template it came from.
+  template it came from. The script fetches that template from the release
+  tag the stamp names, so the classification needs the network.
 - **Findings.** Each place the sidebar or pages depart from the reference, with
   a rule ID, file and line, and the reference section that explains it.
 
@@ -88,8 +89,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO
 
 ### An unstamped site: one unclassified diff
 
-A site made before stamps existed, made by hand, or stamped by a newer masthead
-than this one comes back as a single diff from the current template. Classify
+A site made before stamps existed, or made by hand, comes back as a single diff
+from the current template. So does a stamped site whose original the script
+can't fetch, and the report's `Note:` line says why: no network, no release
+tag for the stamp's version, or a different template at that tag (a site made
+from an unreleased checkout). When it's the network, say so and offer to run
+the report again once it's back, since that gets the blocks classified. Classify
 each hunk yourself, reading it against
 [the template notes](../init-docs/references/docsify-template.md):
 

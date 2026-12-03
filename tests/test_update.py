@@ -1,17 +1,23 @@
 """Tests for the docsify update script (skills/init-docs/scripts/docsify/update.py)
-and the template history it reads, run against throwaway git repos.
+and the release templates it fetches, run against throwaway git repos. The
+fetch reads a file:// tree laid out like the release tags, so no test needs the
+network.
 
     python3 -m unittest discover -s tests -k test_update
 """
 
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 from test_init import Repo
 
@@ -19,38 +25,73 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "init-docs"
 SCRIPTS = SKILL / "scripts" / "docsify"
 UPDATE = SCRIPTS / "update.py"
-TEMPLATE_BLOCKS = SCRIPTS / "template_blocks.py"
+# The release tags as fixtures: <tag>/<path>, each file the template at that tag.
+RELEASES = Path(__file__).resolve().parent / "fixtures" / "releases"
+V0_4_0 = "1d16b4946bd6"
 
 sys.path.insert(0, str(SCRIPTS))
 import template_blocks as tb  # noqa: E402
 
+_NOWHERE = tempfile.TemporaryDirectory()
 
-def run(script, *args):
-    return subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True)
+
+def run(script, *args, source=None):
+    """Run a script, its template fetches pointed at source: by default a
+    file:// tree with no tags in it, so nothing reaches the network."""
+    env = {**os.environ, "MASTHEAD_TEMPLATE_SOURCE": source or Path(_NOWHERE.name).as_uri()}
+    return subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True, env=env)
+
+
+def v0_4_0_template():
+    return (RELEASES / "v0.4.0" / tb.RELEASED_PATHS[0]).read_text(encoding="utf-8")
+
+
+def closed_port_url():
+    """An http:// source that refuses connections, standing in for no network."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
+
+
+class Source:
+    """A stand-in for the release tags: a file:// tree laid out as <tag>/<path>,
+    the way raw.githubusercontent.com serves them."""
+
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.url = self.root.as_uri()
+
+    def serve(self, version, text, path=tb.RELEASED_PATHS[0]):
+        f = self.root / f"v{version}" / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+
+    def close(self):
+        self.tmp.cleanup()
 
 
 class Plugin:
-    """A copy of the docsify adapter in a temp dir, so a test can give it a
-    template history of its own."""
+    """A copy of the docsify adapter in a temp dir at a version of its own, so a
+    test can make a site from one template and update it with another."""
 
-    def __init__(self):
+    def __init__(self, version="0.9.0"):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.skill = self.root / "skills" / "init-docs"
         shutil.copytree(SCRIPTS, self.skill / "scripts" / "docsify")
         (self.skill / "assets" / "docsify").mkdir(parents=True)
         self.template = self.skill / "assets" / "docsify" / "index.html"
-        self.history = self.skill / "assets" / "docsify" / "template-history.json"
-        self.history.write_text(json.dumps({"templates": {}, "blocks": {}}), encoding="utf-8")
+        self.version = version
+        (self.root / "plugin.yml").write_text(f"version: {version}\n", encoding="utf-8")
 
     def script(self, name):
         return self.skill / "scripts" / "docsify" / name
 
     def use(self, template_text):
-        """Make template_text the current template and record it."""
+        """Make template_text the current template."""
         self.template.write_text(template_text, encoding="utf-8")
-        r = run(self.script("template_blocks.py"), "record")
-        assert r.returncode == 0, r.stderr
 
     def close(self):
         self.tmp.cleanup()
@@ -74,11 +115,7 @@ def drop_block(text, block):
     return "\n".join(lines[:start] + lines[end:])
 
 
-class TemplateHistoryTest(unittest.TestCase):
-    def test_current_template_is_recorded(self):
-        r = run(TEMPLATE_BLOCKS, "check")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
+class TemplateBlocksTest(unittest.TestCase):
     def test_blocks_rejoin_to_the_template(self):
         text = (SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8")
         blocks = tb.split_blocks(text)
@@ -88,19 +125,84 @@ class TemplateHistoryTest(unittest.TestCase):
         self.assertIn("page-toc", names)
 
 
-class UpdateTemplateTest(unittest.TestCase):
-    """A site made from an older template, then edited, brought current."""
+class FetchOriginalTest(unittest.TestCase):
+    """fetch_original against a stubbed fetcher: a dict from URL to its text, or
+    to the error fetching it raises."""
+
+    ORIGINAL = "<html>\n  <!-- masthead:block one -->\n  <p>one</p>\n</html>\n"
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("MASTHEAD_TEMPLATE_SOURCE", None)
+
+    def url(self, version, path=tb.RELEASED_PATHS[0]):
+        return f"{tb.SOURCE}/v{version}/{path}"
+
+    def fetch(self, pages, version="0.4.0"):
+        def get(url):
+            got = pages.get(url)
+            if isinstance(got, Exception):
+                raise got
+            return got
+        return tb.fetch_original(version, tb.fingerprint(self.ORIGINAL), get)
+
+    def test_reads_the_template_at_the_stamps_tag(self):
+        self.assertEqual(self.fetch({self.url("0.4.0"): self.ORIGINAL}), (self.ORIGINAL, None))
+
+    def test_reads_a_release_from_before_the_rename(self):
+        pages = {self.url("0.3.0", "skills/bootstrap/assets/docsify/index.html"): self.ORIGINAL}
+        self.assertEqual(self.fetch(pages, "0.3.0"), (self.ORIGINAL, None))
+
+    def test_a_different_template_at_the_tag_is_a_mismatch(self):
+        other = self.ORIGINAL.replace("one</p>", "two</p>")
+        text, (cause, note) = self.fetch({self.url("0.4.0"): other})
+        self.assertIsNone(text)
+        self.assertEqual(cause, "mismatch")
+        self.assertIn(tb.fingerprint(other), note)
+        self.assertIn(tb.fingerprint(self.ORIGINAL), note)
+
+    def test_no_template_at_the_tag(self):
+        text, (cause, note) = self.fetch({})
+        self.assertIsNone(text)
+        self.assertEqual(cause, "no-tag")
+        self.assertIn("v0.4.0", note)
+
+    def test_no_network(self):
+        error = urllib.error.URLError(OSError(8, "nodename nor servname provided"))
+        text, (cause, note) = self.fetch({self.url("0.4.0"): error})
+        self.assertIsNone(text)
+        self.assertEqual(cause, "no-network")
+        self.assertIn("nodename", note)
+
+    def test_the_v0_4_0_fixture_is_the_release(self):
+        text = v0_4_0_template()
+        self.assertEqual(tb.fingerprint(text), V0_4_0)
+        tagged = subprocess.run(["git", "-C", str(ROOT), "show", f"v0.4.0:{tb.RELEASED_PATHS[0]}"],
+                                capture_output=True, text=True)
+        if tagged.returncode != 0:
+            self.skipTest("no v0.4.0 tag in this checkout")
+        self.assertEqual(text, tagged.stdout)
+
+
+class OldSite:
+    """A site made from an older template by a release of its own, then edited.
+    The current template drops a block, changes two, and the site edits two."""
 
     def setUp(self):
         self.plugin = Plugin()
         self.addCleanup(self.plugin.close)
+        self.source = Source()
+        self.addCleanup(self.source.close)
         self.repo = Repo()
         self.addCleanup(self.repo.close)
         current = (SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8")
         old = drop_block(current, "page-toc")
         old = edit_block(old, "copy-button", "/* ── Copy button", "/* ── Copy button (old)")
         old = edit_block(old, "search", ".sidebar .search {", ".sidebar .search { /* old search */")
-        self.current = current
+        self.current, self.old = current, old
+        self.source.serve(self.plugin.version, old)  # the release the site was made by
         self.plugin.use(old)
         r = run(self.plugin.script("init.py"), self.repo.path)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -112,8 +214,12 @@ class UpdateTemplateTest(unittest.TestCase):
         site = edit_block(site, "search", ".sidebar .search {", ".sidebar .search { /* our search */")
         self.index.write_text(site, encoding="utf-8")
 
-    def update(self, *flags):
-        return run(self.plugin.script("update.py"), self.repo.path, *flags)
+    def update(self, *flags, source=None):
+        return run(self.plugin.script("update.py"), self.repo.path, *flags, source=source or self.source.url)
+
+
+class UpdateTemplateTest(OldSite, unittest.TestCase):
+    """The site's original fetched from its release tag, and the site brought current."""
 
     def statuses(self):
         r = self.update("--json")
@@ -166,41 +272,74 @@ class UpdateTemplateTest(unittest.TestCase):
         self.assertNotIn("/* old search */", site)
 
 
+class UpdateFallbackTest(OldSite, unittest.TestCase):
+    """When the original can't be had, the site gets one diff and a note naming
+    why, never blocks classified against the wrong template."""
+
+    def report(self, source):
+        r = self.update("--json", source=source)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["template"]
+
+    def assert_falls_back(self, source, cause, says):
+        report = self.report(source)
+        self.assertEqual(report["mode"], "unclassified")
+        self.assertNotIn("blocks", report)
+        self.assertEqual(report["fallback"], cause)
+        self.assertIn("/* ours */", report["diff"])
+        r = self.update(source=source)
+        self.assertIn(f"Note:      {says}", r.stdout)
+        self.assertIn("so its blocks can't be classified", r.stdout)
+        before = self.index.read_text(encoding="utf-8")
+        r = self.update("--apply", source=source)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--adopt", r.stderr)
+        self.assertEqual(self.index.read_text(encoding="utf-8"), before)
+
+    def test_a_different_template_at_the_tag(self):
+        self.source.serve(self.plugin.version, self.current)
+        self.assert_falls_back(self.source.url, "mismatch",
+                               f"the v0.9.0 template is {tb.fingerprint(self.current)}, not the stamp's "
+                               f"{tb.fingerprint(self.old)}")
+
+    def test_no_such_tag(self):
+        nowhere = Source()
+        self.addCleanup(nowhere.close)
+        self.assert_falls_back(nowhere.url, "no-tag", f"{nowhere.url} has no template at v0.9.0")
+
+    def test_no_network(self):
+        url = closed_port_url()
+        self.assert_falls_back(url, "no-network", f"couldn't fetch the v0.9.0 template from {url}")
+
+
 class UpdateMermaidSiteTest(unittest.TestCase):
     """A Mermaid site made from the v0.4.0 template: the scripts block, which
     init.py fills with Mermaid's tags, takes the template's change cleanly."""
 
-    V0_4_0 = "1d16b4946bd6"
-
     def setUp(self):
-        self.plugin = Plugin()
+        self.plugin = Plugin("0.4.0")
         self.addCleanup(self.plugin.close)
         self.repo = Repo()
         self.addCleanup(self.repo.close)
         self.repo.write("README.md", "```mermaid\nflowchart LR\n  a --> b\n```\n")
-        blocks = tb.template_blocks(tb.load_history(), self.V0_4_0)
-        self.assertIsNotNone(blocks)
-        self.plugin.use("".join(text for _, text in blocks))
+        self.plugin.use(v0_4_0_template())
         r = run(self.plugin.script("init.py"), self.repo.path)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.repo.write("docs/favicon.svg", "<svg/>")
         self.plugin.use((SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8"))
         self.index = self.repo.path / "docs" / "index.html"
-        # History keeps a template without its stamp line, so stamp the site
-        # the way v0.4.0 did.
-        site = self.index.read_text(encoding="utf-8")
-        stamp = f'  <meta name="generator" content="masthead 0.4.0; template {self.V0_4_0}">\n'
-        site = site.replace('<meta charset="UTF-8">\n', '<meta charset="UTF-8">\n' + stamp, 1)
-        self.assertEqual(tb.read_stamp(site), ("0.4.0", self.V0_4_0))
-        self.index.write_text(site, encoding="utf-8")
+        self.assertEqual(tb.read_stamp(self.index.read_text(encoding="utf-8")), ("0.4.0", V0_4_0))
+
+    def update(self, *flags):
+        return run(self.plugin.script("update.py"), self.repo.path, *flags, source=RELEASES.as_uri())
 
     def test_scripts_take_the_template_change_without_a_conflict(self):
-        r = run(self.plugin.script("update.py"), self.repo.path, "--json")
+        r = self.update("--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         statuses = {b["block"]: b["status"] for b in json.loads(r.stdout)["template"]["blocks"]}
         self.assertEqual(statuses.get("scripts"), "upstream")
         self.assertNotIn("conflict", statuses.values())
-        r = run(self.plugin.script("update.py"), self.repo.path, "--apply")
+        r = self.update("--apply")
         self.assertEqual(r.returncode, 0, r.stderr)
         site = self.index.read_text(encoding="utf-8")
         self.assertIn("mermaid/dist/mermaid.min.js", site)
@@ -211,28 +350,23 @@ class UpdateFromDocsify4Test(unittest.TestCase):
     """A site made from the v0.4.0 template, on docsify 4, with an edit of its
     own, brought onto the current template's docsify 5."""
 
-    V0_4_0 = "1d16b4946bd6"
-
     def setUp(self):
-        self.plugin = Plugin()
+        self.plugin = Plugin("0.4.0")
         self.addCleanup(self.plugin.close)
         self.repo = Repo()
         self.addCleanup(self.repo.close)
-        blocks = tb.template_blocks(tb.load_history(), self.V0_4_0)
-        self.plugin.use("".join(text for _, text in blocks))
+        self.plugin.use(v0_4_0_template())
         r = run(self.plugin.script("init.py"), self.repo.path)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.repo.write("docs/favicon.svg", "<svg/>")
         self.plugin.use((SKILL / "assets" / "docsify" / "index.html").read_text(encoding="utf-8"))
         self.index = self.repo.path / "docs" / "index.html"
         site = self.index.read_text(encoding="utf-8")
-        stamp = f'  <meta name="generator" content="masthead 0.4.0; template {self.V0_4_0}">\n'
-        site = site.replace('<meta charset="UTF-8">\n', '<meta charset="UTF-8">\n' + stamp, 1)
         site = edit_block(site, "palettes", "--dracula-pink:       #ff79c6;", "--dracula-pink:       #ff80c0;")
         self.index.write_text(site, encoding="utf-8")
 
     def update(self, *flags):
-        return run(self.plugin.script("update.py"), self.repo.path, *flags)
+        return run(self.plugin.script("update.py"), self.repo.path, *flags, source=RELEASES.as_uri())
 
     def test_reports_the_move_and_the_blocks_it_keeps(self):
         r = self.update("--json")

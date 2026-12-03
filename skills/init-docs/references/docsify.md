@@ -88,12 +88,17 @@ masthead and a fingerprint of the template it used:
 <meta name="generator" content="masthead <semver>; template <fingerprint>">
 ```
 
-`assets/docsify/template-history.json` keeps every template a site may have been
-made from. A change to the template has to be recorded there
-(`just record-template`), or the test suite fails: a site made from an
-unrecorded template can't be updated block by block later. Keep the markers
-when editing the template, and give a new concern its own block rather than
-growing a neighbor's.
+To classify a site's blocks, `update.py` needs the template the site was made
+from. An installed plugin is a plain copy, not a git checkout, so it fetches
+that template from the release tag the stamp names
+(`raw.githubusercontent.com/chris-peterson/masthead/v<semver>/…`) and uses it
+only when its fingerprint matches the stamp's. When it can't (no network, no
+such tag, or a different template at the tag, as on a site made from an
+unreleased checkout), it reports one whole-file diff with a note naming the
+cause, never blocks classified against the wrong original.
+`MASTHEAD_TEMPLATE_SOURCE` points the fetch at a mirror. Keep the markers when
+editing the template, and give a new concern its own block rather than growing
+a neighbor's.
 
 [The template notes](docsify-template.md) record why each rule exists. Read them
 before changing a generated site's styles: every rule there fixes a bug that

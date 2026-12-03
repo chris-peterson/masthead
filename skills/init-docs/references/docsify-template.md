@@ -64,8 +64,7 @@ written as `code(code, lang)` silently stops matching anything.
 `masthead:block` marker comments divide the file into named blocks, which
 `update.py` compares one at a time against the template a site was made from.
 Keep each marker on its own line, keep the names unique, and start a new block
-for a new concern. Record every change with `just record-template`
-([why](docsify.md#blocks-and-the-stamp)).
+for a new concern ([why](docsify.md#blocks-and-the-stamp)).
 
 ## Page-contents rail
 

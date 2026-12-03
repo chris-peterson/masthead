@@ -6,16 +6,19 @@ Two jobs, both reported before anything is written:
 
 1. Template drift. Read the template's values back out of docs/index.html (the
    name, repo URL, host, Prism languages, Mermaid), render the current template
-   with them, and compare the two block by block. When the site carries a stamp
-   whose template is in template-history.json, each block is classified:
+   with them, and compare the two block by block. When the site carries a stamp,
+   the template it names is fetched from that release's tag (see
+   template_blocks.fetch_original), and each block is classified:
 
      upstream          the template changed it; the site's copy is untouched
      added / removed   the template gained or dropped it; the site's copy is untouched
      local             the site changed it; the template's is unchanged
      conflict          both changed it, so someone has to choose
 
-   Without a stamp (a site made before stamps, or by hand) the differences are
-   printed as one diff, unclassified, for the model to sort out.
+   Without a stamp (a site made before stamps, or by hand), or when the stamped
+   template can't be fetched or isn't the one the stamp fingerprints, the
+   differences are printed as one diff, unclassified, for the model to sort
+   out, with a note naming the cause.
 
 2. Findings. Check the sidebar and pages against the practices the docsify
    reference describes, each with a rule ID (LINT-02..h in SPEC.md), the
@@ -255,21 +258,24 @@ def compare_template(repo, index):
     report["template"] = tb.generator(template)
     st = tb.read_stamp(site)
     report["stamp"] = f"masthead {st[0]}; template {st[1]}" if st else None
-    history = tb.load_history()
-    base_raw = tb.template_blocks(history, st[1]) if st else None
+    base_raw, fallback = None, None
+    if st and st[1] == current_fp:
+        base_raw = template  # made from this template: nothing to fetch
+    elif st:
+        base_raw, fallback = tb.fetch_original(*st)
 
     if base_raw is None:
         report["mode"] = "unclassified"
-        if st:
-            report["note"] = (f"the stamp's template ({st[1]}) isn't in this masthead's history "
-                              "(a newer masthead made it?), so its blocks can't be classified")
+        if fallback:
+            report["fallback"], note = fallback
+            report["note"] = f"{note}, so its blocks can't be classified"
         diff = udiff(tb.normalize(site), tb.normalize(current), "site", "current template")
         report["diff"] = diff
         report["up_to_date"] = not diff and st is not None and st[1] == current_fp
         return report, site, {"current": current, "generator": tb.generator(template)}
 
     report["mode"] = "classified"
-    base = render("".join(t for _, t in base_raw), values)
+    base = render(base_raw, values)
     site_blocks = tb.split_blocks(site)
     current_blocks = tb.split_blocks(current)
     entries = classify(site_blocks, tb.split_blocks(base), current_blocks)
@@ -674,8 +680,8 @@ def print_report(report, findings, show_diff):
                       f"still works there: {', '.join(engine['kept'])}")
     elif mode == "unclassified":
         if report["diff"]:
-            print("Template: the site differs from the current template. Without a recorded stamp the "
-                  "differences can't be told apart; read them against the template notes:")
+            print("Template: the site differs from the current template. Without the template it was made "
+                  "from, the differences can't be told apart; read them against the template notes:")
             print(report["diff"], end="")
         else:
             print("Template: the site matches the current template" +
