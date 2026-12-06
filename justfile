@@ -8,7 +8,7 @@ default:
     @echo "  masthead stands up a docsify site for a repo and keeps it current."
     @echo ""
     @echo "  New here?              just try"
-    @echo "  Changed the template?  just record-template, then just test test-browser"
+    @echo "  Changed the template?  just test test-browser"
     @echo ""
     @just --list --unsorted --list-prefix '    ' --list-heading ''
 
@@ -27,11 +27,6 @@ test:
 test-browser:
     {{playwright}} playwright install chromium
     {{playwright}} python3 -m unittest discover -s tests/browser -v
-
-# Record the docsify template in its history, after changing it
-[group('check your work')]
-record-template:
-    python3 skills/init-docs/scripts/docsify/template_blocks.py record
 
 # Check the plugin the way the projection job does (needs `claude` on PATH)
 [group('check your work')]

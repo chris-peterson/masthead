@@ -6,16 +6,19 @@ Two jobs, both reported before anything is written:
 
 1. Template drift. Read the template's values back out of docs/index.html (the
    name, repo URL, host, Prism languages, Mermaid), render the current template
-   with them, and compare the two block by block. When the site carries a stamp
-   whose template is in template-history.json, each block is classified:
+   with them, and compare the two block by block. When the site carries a stamp,
+   the template it names is fetched from that release's tag (see
+   template_blocks.fetch_original), and each block is classified:
 
      upstream          the template changed it; the site's copy is untouched
      added / removed   the template gained or dropped it; the site's copy is untouched
      local             the site changed it; the template's is unchanged
      conflict          both changed it, so someone has to choose
 
-   Without a stamp (a site made before stamps, or by hand) the differences are
-   printed as one diff, unclassified, for the model to sort out.
+   Without a stamp (a site made before stamps, or by hand), or when the stamped
+   template can't be fetched or isn't the one the stamp fingerprints, the
+   differences are printed as one diff, unclassified, for the model to sort
+   out, with a note naming the cause.
 
 2. Findings. Check the sidebar and pages against the practices the docsify
    reference describes, each with a rule ID (LINT-02..h in SPEC.md), the
@@ -41,6 +44,7 @@ import json
 import posixpath
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -59,6 +63,8 @@ RULES = {
     "LINT-08": (INIT_SKILL, "4. Sort the existing docs by audience"),
     "LINT-09": (INIT_SKILL, "7. Design the icon"),
     "LINT-10": (REFERENCE, "A linked section heading"),
+    "LINT-11": (REFERENCE, "Annotations"),
+    "LINT-12": (REFERENCE, "Heading ids"),
 }
 
 STATUS_TEXT = {
@@ -76,6 +82,21 @@ CHANGES = {"upstream", "added", "removed"}
 def die(msg):
     print(f"error: {msg}", file=sys.stderr)
     sys.exit(2)
+
+
+# ── The engine ──────────────────────────────────────────────
+
+# docsify core's script: docsify@<n>/dist/docsify.min.js on 5, docsify@<n>/lib/
+# on 4. An unpinned URL counts by its layout, lib/ for 4 and dist/ for 5.
+ENGINE_RE = re.compile(r"""/docsify(?:@(\d+)[^/"']*)?/(lib|dist)/docsify(?:\.min)?\.js""")
+
+
+def engine_major(text):
+    """The docsify major version a page loads, or None when it loads none this can read."""
+    m = ENGINE_RE.search(text or "")
+    if not m:
+        return None
+    return int(m.group(1)) if m.group(1) else (4 if m.group(2) == "lib" else 5)
 
 
 # ── The site's own values ───────────────────────────────────
@@ -207,6 +228,12 @@ def stamp(text, generator):
     return "\n".join(lines)
 
 
+def engine_moves(report):
+    """Whether bringing the site current moves it to a newer docsify."""
+    e = report.get("engine") or {}
+    return bool(e.get("site") and e.get("template") and e["site"] < e["template"])
+
+
 def udiff(a, b, a_name, b_name):
     return "".join(difflib.unified_diff(
         (a or "").splitlines(keepends=True), (b or "").splitlines(keepends=True),
@@ -217,38 +244,46 @@ def udiff(a, b, a_name, b_name):
 def compare_template(repo, index):
     site = index.read_text(encoding="utf-8")
     report = {"site": index.relative_to(repo).as_posix()}
+    template = tb.TEMPLATE.read_text(encoding="utf-8")
+    report["engine"] = {"site": engine_major(site), "template": engine_major(template)}
     if "window.$docsify" not in site:
         report["mode"] = "no-template"
         report["note"] = ("docs/index.html has no window.$docsify config of its own (a shared "
                           "loader?), so there's no template to compare it with")
         return report, site, None
     values = recover_values(repo, site)
-    template = tb.TEMPLATE.read_text(encoding="utf-8")
     current_fp = tb.fingerprint(template)
     current = render(template, values)
     report["values"] = values
     report["template"] = tb.generator(template)
     st = tb.read_stamp(site)
     report["stamp"] = f"masthead {st[0]}; template {st[1]}" if st else None
-    history = tb.load_history()
-    base_raw = tb.template_blocks(history, st[1]) if st else None
+    base_raw, fallback = None, None
+    if st and st[1] == current_fp:
+        base_raw = template  # made from this template: nothing to fetch
+    elif st:
+        base_raw, fallback = tb.fetch_original(*st)
 
     if base_raw is None:
         report["mode"] = "unclassified"
-        if st:
-            report["note"] = (f"the stamp's template ({st[1]}) isn't in this masthead's history "
-                              "(a newer masthead made it?), so its blocks can't be classified")
+        if fallback:
+            report["fallback"], note = fallback
+            report["note"] = f"{note}, so its blocks can't be classified"
         diff = udiff(tb.normalize(site), tb.normalize(current), "site", "current template")
         report["diff"] = diff
         report["up_to_date"] = not diff and st is not None and st[1] == current_fp
         return report, site, {"current": current, "generator": tb.generator(template)}
 
     report["mode"] = "classified"
-    base = render("".join(t for _, t in base_raw), values)
+    base = render(base_raw, values)
     site_blocks = tb.split_blocks(site)
     current_blocks = tb.split_blocks(current)
     entries = classify(site_blocks, tb.split_blocks(base), current_blocks)
     report["blocks"] = entries
+    if engine_moves(report):
+        # Code the site keeps through the move was written against the old
+        # engine's markup and plugins; nothing here can say whether it still works.
+        report["engine"]["kept"] = [e["block"] for e in entries if e["status"] in ("local", "local-added")]
     report["up_to_date"] = st[1] == current_fp and not any(e["status"] in CHANGES | {"conflict"} for e in entries)
     return report, site, {
         "site_blocks": site_blocks, "current_blocks": current_blocks,
@@ -289,6 +324,73 @@ def links(text):
             yield i, m.group(1), False
         for m in HTML_RE.finditer(line):
             yield i, m.group(3), m.group(1).lower() == "img"
+
+
+ALERT_RE = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:>\s*)+(\[!(\w+)(\|[^\]]*)?\])")
+ALERT_TYPES = {"note", "tip", "important", "warning", "caution"}
+
+
+CALLOUT_TITLES_RE = re.compile(r"calloutTitles\s*:\s*\{([^}]*)\}")
+CALLOUT_KEY_RE = re.compile(r"""['"]?(\w+)['"]?\s*:""")
+
+
+def callout_titles(site_text):
+    """The types a site titles itself, from `calloutTitles` in its config."""
+    m = CALLOUT_TITLES_RE.search(site_text or "")
+    return {k.lower() for k in CALLOUT_KEY_RE.findall(m.group(1))} if m else set()
+
+
+def alert_markers(text, titled=frozenset()):
+    """(line number, marker, option) for each alert opener docsify 5 won't render
+    as written: a `|option`, which leaves a plain quote, or a type outside
+    GitHub's five that the site doesn't title, which leaves an untitled box."""
+    fenced = False
+    for i, line in enumerate(text.split("\n"), 1):
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        m = None if fenced else ALERT_RE.match(line)
+        if m and (m.group(3) or m.group(2).lower() not in ALERT_TYPES | titled):
+            yield i, m.group(1), bool(m.group(3))
+
+
+# docsify 5's heading slug: core/render/slugify.js as of 5.1.0, without the
+# per-page count page_ids applies. The emoji step strips symbol characters
+# (Unicode category So), close to the \\p{Extended_Pictographic} class docsify uses.
+SLUG_PUNCT_RE = re.compile(r"""[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@\[\]^`{|}~]""")
+HEADING_RE = re.compile(r"^\s{0,3}(?:>\s*)*#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
+ID_ATTR_RE = re.compile(r"""\sid=["']([^"']+)["']""")
+
+
+def slugify5(text):
+    s = unicodedata.normalize("NFC", text.strip())
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = "".join(c for c in s.replace("\ufe0f", "") if unicodedata.category(c) != "So")
+    s = re.sub(r"[A-Z]+", lambda m: m.group(0).lower(), s)
+    s = SLUG_PUNCT_RE.sub("", re.sub(r"<[^>]+>", "", s))
+    return re.sub(r"^(\d)", r"_\1", re.sub(r"\s", "-", s))
+
+
+def page_ids(text):
+    """The ids a ?id= link can land on when docsify 5 renders this page: each ATX
+    heading's (a repeat gets -1, -2, … as docsify counts them), an author's own
+    :id=, and any id="" written in HTML. Setext headings aren't read."""
+    ids, count, fenced = set(), {}, False
+    for line in text.split("\n"):
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        ids.update(ID_ATTR_RE.findall(line))
+        m = HEADING_RE.match(line)
+        if not m:
+            continue
+        own = re.search(r"(?:^|\s):id=([\w%-]+)", m.group(1))
+        slug = slugify5(own.group(1) if own else m.group(1))
+        count[slug] = count[slug] + 1 if slug in count else 0
+        ids.add(f"{slug}-{count[slug]}" if count[slug] else slug)
+    return ids
 
 
 def resolve(target, page_dir):
@@ -387,7 +489,27 @@ def find_issues(repo, docs, site_text):
     spec = init.detect_spec(repo)
     has_config = site_text is not None and "window.$docsify" in site_text
 
-    def check_target(src, line, target, page_dir):
+    ids_of = {}
+
+    def check_id(src, line, target, path):
+        m = re.search(r"\?(?:[^#]*&)?id=([^&#]+)", target)
+        if not m or not path.endswith(".md") or not (docs / path).is_file():
+            return
+        want = unquote(m.group(1))
+        if path not in ids_of:
+            ids_of[path] = page_ids((docs / path).read_text(encoding="utf-8", errors="ignore"))
+        if want in ids_of[path]:
+            return
+        near = difflib.get_close_matches(want, ids_of[path], n=1, cutoff=0.6)
+        out.append(finding("LINT-12", src, line,
+                           f"`{target}` lands on no heading: docsify 5 gives {docs_rel}/{path} no id `{want}`"
+                           + (f" (nearest: `{near[0]}`)" if near else "")
+                           + "; point the link at the heading's id, or pin the old one with `:id=` on the heading"))
+
+    def check_target(src, line, target, page_dir, page=None):
+        if page and target.startswith("?"):
+            check_id(src, line, target, page)  # a link to a heading on its own page
+            return None
         kind, path = resolve(target, page_dir)
         if kind == "outside":
             out.append(finding("LINT-05", src, line,
@@ -404,6 +526,8 @@ def find_issues(repo, docs, site_text):
             out.append(finding("LINT-05", src, line,
                                f"`{target}` points at {docs_rel}/{path}, which exists only as {docs_rel}/{state}; "
                                "Pages hosts match case-exactly"))
+        else:
+            check_id(src, line, target, path)
         return path
 
     # Sidebar
@@ -458,6 +582,7 @@ def find_issues(repo, docs, site_text):
             continue
         pages[p.relative_to(docs).as_posix()] = p
     relative_ok = bool(has_config and re.search(r"relativePath\s*:\s*true", site_text))
+    titled = frozenset(callout_titles(site_text))
     edges = {}
     for page_rel, p in pages.items():
         if p.name.startswith("_"):
@@ -465,8 +590,15 @@ def find_issues(repo, docs, site_text):
         src = rel(p)
         page_dir = posixpath.dirname(page_rel)
         edges[page_rel] = []
-        for line, target, image in links(p.read_text(encoding="utf-8", errors="ignore")):
-            path = check_target(src, line, target, page_dir)
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        for line, marker, option in alert_markers(text, titled):
+            out.append(finding("LINT-11", src, line,
+                               f"`{marker}` carries flexible-alerts' options, which docsify 5 doesn't parse, so it "
+                               "shows as a plain quote" if option else
+                               f"`{marker}` isn't one of GitHub's five alerts, so docsify 5 draws it as a box with no "
+                               "title; use one of the five, or title it with `calloutTitles` in the site's config"))
+        for line, target, image in links(text):
+            path = check_target(src, line, target, page_dir, page_rel)
             if path:
                 edges[page_rel].append(path)
             if (has_config and not relative_ok and not image and page_dir and path
@@ -513,6 +645,12 @@ def print_report(report, findings, show_diff):
         print(f"Template:  {report['template']}")
         print(f"Values:    name {v['name']!r}, repo {v['url'] or '(none)'}, host {v['host']}, "
               f"Prism {', '.join(v['langs']) or '(none)'}, Mermaid {'on' if v['mermaid'] else 'off'}")
+    engine = report.get("engine") or {}
+    if engine_moves(report):
+        print(f"Engine:    docsify {engine['site']}; the template is on docsify {engine['template']}, "
+              f"so bringing the site current moves it to docsify {engine['template']}")
+    elif engine.get("site"):
+        print(f"Engine:    docsify {engine['site']}")
     if report.get("note"):
         print(f"Note:      {report['note']}")
     print()
@@ -537,10 +675,13 @@ def print_report(report, findings, show_diff):
                 elif show_diff and e["status"] in CHANGES:
                     print(f"\n--- {e['status']}: {e['block']}")
                     print(udiff(e["site"], e["current"], "site", "current template"), end="")
+            if engine.get("kept"):
+                print(f"\nKept from the site through the move to docsify {engine['template']}, so check each "
+                      f"still works there: {', '.join(engine['kept'])}")
     elif mode == "unclassified":
         if report["diff"]:
-            print("Template: the site differs from the current template. Without a recorded stamp the "
-                  "differences can't be told apart; read them against the template notes:")
+            print("Template: the site differs from the current template. Without the template it was made "
+                  "from, the differences can't be told apart; read them against the template notes:")
             print(report["diff"], end="")
         else:
             print("Template: the site matches the current template" +

@@ -43,10 +43,11 @@ scripts for real, so run it after changing the template or bumping a plugin.
 Set `MASTHEAD_SHOTS=<dir>` to keep its screenshots.
 
 The docsify template is split into named blocks by `masthead:block` marker
-comments, and every template a site may have been made from is kept in
-`skills/init-docs/assets/docsify/template-history.json`. After changing the
-template, run `just record-template`; the tests fail until you do. Keep the
-markers, and give a new concern its own block.
+comments. Keep the markers, and give a new concern its own block. A site's
+stamp names the release it was made by, and `update.py` fetches that release's
+template from its tag to classify the site's blocks, so a template change needs
+no step beyond the edit; the release tag is the record. The tests fetch from
+`tests/fixtures/releases/`, laid out like the tags, so they need no network.
 
 `.gitignore` ignores `docs/*` and re-includes the hand-written pages one by one,
 so a new hand-written page needs its own `!docs/<page>.md` line or git won't

@@ -308,6 +308,11 @@ unchanged.
 If a generated site shows a theme or layout defect, then masthead shall treat it
 as a defect in the engine's template until shown otherwise.
 
+#### `MAINTAIN-03`
+When work touches a hub that loads an older major version of its engine than
+masthead's template, masthead shall say so before the work and recommend
+`/masthead:update-docs` to update it.
+
 ### `UPDATE`
 Updating an existing hub (`/masthead:update-docs`)
 
@@ -327,13 +332,16 @@ with them, and reports how the site differs from it, writing nothing unless
 `--apply` is passed.
 
 #### `UPDATE-04`
-Where the site carries a stamp, the update script shall classify each difference
-from the current template as an upstream change or a local edit.
+Where the site carries a stamp, the update script shall fetch the template the
+stamp names from that release's tag and, when its fingerprint matches the
+stamp's, classify each difference from the current template as an upstream
+change or a local edit.
 
 #### `UPDATE-05`
-If the site carries no stamp, then the update script shall report every
-difference unclassified, and masthead shall classify them by reading the
-template notes before proposing any change.
+If the site carries no stamp, or the template its stamp names can't be fetched
+or doesn't match the stamp's fingerprint, then the update script shall report
+every difference unclassified with a note naming the cause, and masthead shall
+classify them by reading the template notes before proposing any change.
 
 #### `UPDATE-06`
 When applying a template update, masthead shall carry every upstream change into
@@ -365,6 +373,11 @@ Before reporting done, `/masthead:update-docs` shall run the site checks
 When `/masthead:update-docs` ends, masthead shall summarize the upstream changes
 applied, the local edits kept, the findings fixed, and the findings left, each
 with the reason it was left.
+
+#### `UPDATE-13`
+If the site loads an older major version of the engine than the current
+template, then the update script shall say so, and shall list each block the
+site keeps through the move as one to check against the new version.
 
 ### `LINT`
 Hub checks (the findings `/masthead:update-docs` reports)
@@ -409,3 +422,14 @@ The docsify update script shall report a site with no `docs/favicon.svg`.
 The docsify update script shall report a sidebar entry whose bold sits inside
 its link (`[**X**](path)`), which renders as a bold link rather than a linked
 section heading (`**[X](path)**`).
+
+#### `LINT-11`
+The docsify update script shall report an alert opener that docsify 5 won't
+render as written: one carrying flexible-alerts' `|option` syntax, which shows as
+a plain quote, or a type other than GitHub's five that the site's config doesn't
+title in `calloutTitles`, which shows as a box with no title.
+
+#### `LINT-12`
+The docsify update script shall report a `?id=` link, in the sidebar or a page,
+whose target page has no heading or element with that id under docsify 5's
+heading-id rules.

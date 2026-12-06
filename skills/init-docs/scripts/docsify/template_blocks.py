@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""The docsify template as named blocks, and the history of every template a
-released site may have been made from.
+"""The docsify template as named blocks, and the original a site was made from.
 
 A marker comment (`<!-- masthead:block NAME -->`, `/* masthead:block NAME */`,
 or `// masthead:block NAME`) starts a block, which runs to the next marker. The
@@ -13,29 +12,26 @@ fingerprint of its template:
 
     <meta name="generator" content="masthead <semver>; template <fingerprint>">
 
-template-history.json keeps every recorded template as its ordered list of
-blocks, and each distinct block's raw text once. update.py renders the stamped
-template's blocks with the site's own values to tell an upstream change (the
-template moved on, the site's copy is untouched) from a local edit (someone
-changed the site).
+update.py renders the stamped template with the site's own values to tell an
+upstream change (the template moved on, the site's copy is untouched) from a
+local edit (someone changed the site). An installed plugin is a plain copy, not
+a git checkout, so fetch_original reads that template from the release tag the
+stamp names, and keeps it only when its fingerprint matches the stamp's.
 
-Any change to assets/docsify/index.html has to be recorded before it ships, or
-a site made from it can't be updated block by block later:
-
-    python3 template_blocks.py record     # add the current template (`just record-template`)
-    python3 template_blocks.py check      # exit 1 if it isn't recorded (the tests run this)
     python3 template_blocks.py fingerprint
 """
 
 import hashlib
 import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets" / "docsify"
 TEMPLATE = ASSETS / "index.html"
-HISTORY = ASSETS / "template-history.json"
 PLUGIN_ROOT = Path(__file__).resolve().parents[4]
 
 FIRST_BLOCK = "document"
@@ -44,6 +40,18 @@ MARKER_RE = re.compile(r"masthead:block ([a-z0-9-]+)")
 # so blocks are compared without it.
 GENERATOR_LINE_RE = re.compile(r'^\s*<meta name="generator" content="(?:masthead[^"]*|\{\{GENERATOR\}\})">\s*$')
 STAMP_RE = re.compile(r'<meta name="generator" content="masthead (\S+); template ([0-9a-f]{12})">')
+
+# Where released templates are read from: the tree at each release tag, as
+# <source>/v<semver>/<path>. MASTHEAD_TEMPLATE_SOURCE points it elsewhere (a
+# mirror, or a file:// tree in the tests).
+SOURCE = "https://raw.githubusercontent.com/chris-peterson/masthead"
+# The template's path in each release, newest first: init-docs since v0.4.0,
+# bootstrap before the rename.
+RELEASED_PATHS = (
+    "skills/init-docs/assets/docsify/index.html",
+    "skills/bootstrap/assets/docsify/index.html",
+)
+FETCH_TIMEOUT = 10
 
 
 def normalize(text):
@@ -84,10 +92,6 @@ def fingerprint(template_text):
     return _hash(normalize(template_text), 12)
 
 
-def block_hash(text):
-    return _hash(text, 16)
-
-
 def plugin_version():
     """The version of masthead this checkout or install is."""
     pj = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
@@ -114,35 +118,47 @@ def read_stamp(site_text):
     return (m.group(1), m.group(2)) if m else None
 
 
-def load_history(path=HISTORY):
+def _get(url):
+    """The text at url, or None when there's nothing there. Raises OSError when
+    the source can't be reached."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"templates": {}, "blocks": {}}
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as r:
+            return r.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, FileNotFoundError):  # a file:// source
+            return None
+        raise
 
 
-def template_blocks(history, fp):
-    """The raw blocks of a recorded template, as [(name, text)], or None."""
-    entry = history["templates"].get(fp)
-    if entry is None:
-        return None
-    return [(name, history["blocks"][h]) for name, h in entry["blocks"]]
+def fetch_original(version, fp, get=_get):
+    """The template a site stamped `masthead <version>; template <fp>` was made
+    from, read from the v<version> tag. Returns (text, None), or (None, (cause,
+    note)) when it can't be had, cause being one of:
 
-
-def record(template_text, path=HISTORY):
-    """Add a template to the history. Returns its fingerprint and whether it was new."""
-    history = load_history(path)
-    fp = fingerprint(template_text)
-    if fp in history["templates"]:
-        return fp, False
-    entry = []
-    for name, text in split_blocks(template_text):
-        h = block_hash(text)
-        history["blocks"].setdefault(h, text)
-        entry.append([name, h])
-    history["templates"][fp] = {"blocks": entry}
-    path.write_text(json.dumps(history, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    return fp, True
+      no-network   the source couldn't be reached
+      no-tag       the tag has no template (an unreleased version?)
+      mismatch     the tag's template isn't the one the stamp fingerprints
+                   (a site made from an unreleased checkout?)
+    """
+    source = os.environ.get("MASTHEAD_TEMPLATE_SOURCE", SOURCE).rstrip("/")
+    tag = f"v{version}"
+    for path in RELEASED_PATHS:
+        try:
+            text = get(f"{source}/{tag}/{path}")
+        except (OSError, ValueError) as e:
+            return None, ("no-network", f"couldn't fetch the {tag} template from {source} ({e})")
+        if text is None:
+            continue
+        got = fingerprint(text)
+        if got != fp:
+            return None, ("mismatch", f"the {tag} template is {got}, not the stamp's {fp} "
+                                      "(a site made from an unreleased checkout?)")
+        return text, None
+    return None, ("no-tag", f"{source} has no template at {tag} (an unreleased version?)")
 
 
 def main(argv):
@@ -151,18 +167,6 @@ def main(argv):
     fp = fingerprint(text)
     if cmd == "fingerprint":
         print(fp)
-    elif cmd == "record":
-        fp, new = record(text)
-        print(f"template {fp} {'recorded' if new else 'already recorded'} in {HISTORY.name}")
-    elif cmd == "check":
-        if fp not in load_history()["templates"]:
-            print(
-                f"error: the current template ({fp}) isn't in {HISTORY.name}. Record it "
-                "with `just record-template`, so sites made from it can be updated later.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"template {fp} is recorded")
     else:
         print(__doc__, file=sys.stderr)
         return 2

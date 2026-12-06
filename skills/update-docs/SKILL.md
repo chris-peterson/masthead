@@ -32,7 +32,8 @@ things:
   the current template with them, and compares the two block by block. The
   template is split into named blocks by `masthead:block` marker comments, and
   every site masthead generates carries them, along with a stamp naming the
-  template it came from.
+  template it came from. The script fetches that template from the release
+  tag the stamp names, so the classification needs the network.
 - **Findings.** Each place the sidebar or pages depart from the reference, with
   a rule ID, file and line, and the reference section that explains it.
 
@@ -88,8 +89,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO
 
 ### An unstamped site: one unclassified diff
 
-A site made before stamps existed, made by hand, or stamped by a newer masthead
-than this one comes back as a single diff from the current template. Classify
+A site made before stamps existed, or made by hand, comes back as a single diff
+from the current template. So does a stamped site whose original the script
+can't fetch, and the report's `Note:` line says why: no network, no release
+tag for the stamp's version, or a different template at that tag (a site made
+from an unreleased checkout). When it's the network, say so and offer to run
+the report again once it's back, since that gets the blocks classified. Classify
 each hunk yourself, reading it against
 [the template notes](../init-docs/references/docsify-template.md):
 
@@ -107,6 +112,52 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO
 
 The site is stamped now, so the next update classifies its blocks, and the
 local edits you re-applied show up as `local`.
+
+### A move to a newer docsify
+
+When the report opens with
+`Engine:    docsify 4; the template is on docsify 5`, bringing the site
+current also moves it to docsify 5. Say so up front, in a sentence: the theme,
+the sidebar's markup, the search plugin, and the markdown renderer all change,
+and the template drops three plugins v5 does itself (docsify-themeable for the
+core theme, flexible-alerts for its callouts, docsify-sidebar-collapse for its
+sidebar groups).
+
+Most of the move arrives as `upstream` blocks and applies like any other. Three
+things need more care than usual:
+
+- **Blocks the site keeps.** The report lists every `local` and `local-added`
+  block under "Kept from the site through the move". Each was written against
+  docsify 4. Read each one for what v5 changed: the theme's variable names
+  (`--base-color` is now `--color-text`, `--sidebar-nav-link-color` is
+  `--sidebar-link-color`), the sidebar's markup (a `**Section**` label is now
+  `li.group > p`), the search plugin's markup, and a markdown `renderer`
+  function, which now takes the token (`code(token)`, not `code(code, lang)`).
+  Propose the port for any that need one.
+- **Conflicts.** The template's side of a conflict is the v5 version. Keeping
+  the site's side keeps v4 code on a v5 site, so prefer taking the template's
+  and re-applying the site's edit by hand, ported.
+- **Pages.** `LINT-11` reports alerts docsify 5 won't render as written:
+  flexible-alerts' `|label:…` style options, which leave a plain quote, and a
+  type outside GitHub's five, such as its `[!ATTENTION]`, which leaves an
+  untitled box. Rewrite each as one of the five; a type the site wants to keep
+  can be titled and styled instead
+  ([a type of the site's own](../init-docs/references/docsify.md#a-type-of-the-sites-own)),
+  at the cost of showing as literal text on the forge. `LINT-12` reports `?id=` links whose heading id docsify 5
+  makes differently
+  ([heading ids](../init-docs/references/docsify.md#heading-ids)). Point
+  each at the new id, or pin the old one with `:id=` on the heading when people
+  link to it from outside the site.
+- **What readers notice.** Say it in the summary: links to a changed heading
+  id stop landing (above), `**Section**` groups no longer collapse, the sidebar
+  opens from a tab on the left edge at phone width, and the search index
+  rebuilds once in each reader's browser.
+
+An unstamped docsify 4 site comes back as one diff, as below; the same three
+points apply when you sort it.
+
+Check the moved site in a browser before calling it done (step 4): every page,
+both themes, search, and the deep links into a page with diagrams.
 
 ### A local edit that fixes the template
 
@@ -133,6 +184,8 @@ sidebar entries with the same mistake) into one proposal.
 | `LINT-08` | No sidebar entry reaches a page | Put it through the audience test first (below) |
 | `LINT-09` | No `docs/favicon.svg` | Design one ([init-docs, step 7](../init-docs/SKILL.md)) |
 | `LINT-10` | A sidebar entry written `[**X**](path)` | Move the bold outside the link: `**[X](path)**` |
+| `LINT-11` | An alert docsify 5 won't render as written (`[!NOTE\|label:…]`, or an untitled `[!ATTENTION]`) | Use one of GitHub's five: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`; or, for a type the site keeps, [title and style it](../init-docs/references/docsify.md#a-type-of-the-sites-own) |
+| `LINT-12` | A `?id=` link to a heading id docsify 5 doesn't give | Point the link at the heading's id, or pin the old id with `:id=` on the heading |
 
 A page no sidebar entry reaches isn't automatically a missing sidebar entry. Ask
 of it what init-docs asks of every page: could someone who only uses what the

@@ -88,12 +88,17 @@ masthead and a fingerprint of the template it used:
 <meta name="generator" content="masthead <semver>; template <fingerprint>">
 ```
 
-`assets/docsify/template-history.json` keeps every template a site may have been
-made from. A change to the template has to be recorded there
-(`just record-template`), or the test suite fails: a site made from an
-unrecorded template can't be updated block by block later. Keep the markers
-when editing the template, and give a new concern its own block rather than
-growing a neighbor's.
+To classify a site's blocks, `update.py` needs the template the site was made
+from. An installed plugin is a plain copy, not a git checkout, so it fetches
+that template from the release tag the stamp names
+(`raw.githubusercontent.com/chris-peterson/masthead/v<semver>/…`) and uses it
+only when its fingerprint matches the stamp's. When it can't (no network, no
+such tag, or a different template at the tag, as on a site made from an
+unreleased checkout), it reports one whole-file diff with a note naming the
+cause, never blocks classified against the wrong original.
+`MASTHEAD_TEMPLATE_SOURCE` points the fetch at a mirror. Keep the markers when
+editing the template, and give a new concern its own block rather than growing
+a neighbor's.
 
 [The template notes](docsify-template.md) record why each rule exists. Read them
 before changing a generated site's styles: every rule there fixes a bug that
@@ -153,6 +158,37 @@ macOS and Windows resolve `SPEC.md` when asked for `spec.md`; GitHub Pages and
 GitLab Pages don't. A link checker that asks the local filesystem can't see the
 one bug class that only shows up on the host. Compare names case-exactly in the
 checker itself.
+
+### Heading ids
+
+A `?id=` link (`[setup](guide.md?id=install)`, a sidebar entry, a link someone
+shared) lands on the heading whose id matches. docsify 5 makes the id from the
+heading's markdown: link syntax becomes its text, emoji and punctuation go,
+uppercase A–Z goes lowercase, and each space becomes a dash. A repeated heading
+gets `-1`, `-2`, and so on.
+
+docsify 4 made it from the rendered HTML, and collapsed runs of dashes, so a
+heading with `&`, an apostrophe, an emoji, or ` - ` has a different id on each:
+
+| Heading | docsify 4 | docsify 5 |
+|---------|-----------|-----------|
+| `Build & deploy` | `build-amp-deploy` | `build--deploy` |
+| `Plan - then build` | `plan-then-build` | `plan---then-build` |
+| `What's new?` | `what39s-new` | `whats-new` |
+
+A link to the old id stops scrolling to its section once a site moves to 5,
+wherever the link lives. `update.py` reports each such link inside the site
+(`LINT-12`). To keep the old id for links outside it, pin it on the heading
+with docsify's `:id=` option ([heading IDs](https://docsify.js.org/#/helpers?id=heading-ids)):
+
+```markdown
+## Build & deploy :id=build-amp-deploy
+```
+
+The slug rules came in through docsify
+[#2581](https://github.com/docsifyjs/docsify/pull/2581),
+[#2597](https://github.com/docsifyjs/docsify/pull/2597), and
+[#2697](https://github.com/docsifyjs/docsify/pull/2697).
 
 ## Structure pages as headings
 
@@ -246,9 +282,8 @@ link, without the label's rule or uppercase. Either way the page title and the
 link's tooltip keep the case you wrote. The other order, `[**X**](path)`, is a
 bold link, not a heading (`LINT-10`).
 
-The collapse plugin still treats a heading with items as a folder: a click on
-it while its page is open collapses the items under it. If that gets in the
-way on a small sidebar, drop `docsify-sidebar-collapse`.
+docsify renders a heading with items as a sidebar group, and the items always
+show: the template doesn't make groups collapsible.
 
 ## Spec-driven repos
 
@@ -263,7 +298,10 @@ into existing CI by hand, add the copy step and the spec's path there too.
 
 ## Annotations
 
-The template loads `docsify-plugin-flexible-alerts`, colored for both themes:
+docsify renders GitHub's five alerts itself
+([callouts](https://docsify.js.org/#/helpers?id=callouts), the same syntax as
+[GitHub's alerts](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#alerts)),
+and the template titles and colors them for both themes:
 
 ```markdown
 > [!NOTE]
@@ -282,7 +320,56 @@ The template loads `docsify-plugin-flexible-alerts`, colored for both themes:
 > A dangerous action or consequence
 ```
 
-`WARNING` and `CAUTION` are where a hub records what to watch out for.
+`WARNING` and `CAUTION` are where a hub records what to watch out for. The
+`[!NOTE|label:…]` options docsify-plugin-flexible-alerts took on docsify 4 don't
+parse in docsify 5, which shows the whole thing as a plain quote (`LINT-11`).
+
+### A type of the site's own
+
+docsify 5 draws a box for any `> [!WORD]`, not only the five, but the template
+titles and colors only the five, so another type comes out as an untitled box
+(`LINT-11`). Before adding one, check where the page is read: GitHub and GitLab
+render only the five, and show any other marker as literal text in a plain quote.
+For a page read on the forge too, use one of the five with a bold lead instead:
+
+```markdown
+> [!WARNING]
+> **Deprecated:** `widget build` still works, and runs `widget run`.
+```
+
+A type for the site alone takes three pieces. Say a hub marks commands on their
+way out:
+
+1. **A title**, in `window.$docsify` in the `config` block. The `callouts`
+   plugin titles any type listed there, and `update.py` stops reporting it:
+
+   ```js
+   calloutTitles: { deprecated: 'Deprecated' },
+   ```
+
+2. **A color and an icon**, in a block of the site's own inside the `<style>`,
+   which an update keeps. Take the color from the palette's tokens, so it holds
+   in both themes, and draw the icon black on transparent: the title masks it
+   and paints it in the color. Without these, the title is the text color and
+   its icon a plain ring.
+
+   ```css
+   /* masthead:block site-callouts */
+   .markdown-section .callout.deprecated {
+     --alert-color: var(--alert-warning-color);
+     --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='4' rx='1'/%3E%3Cpath d='M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4'/%3E%3C/svg%3E");
+   }
+   ```
+
+3. **The marker**, on the page, in any letter case:
+
+   ```markdown
+   > [!DEPRECATED]
+   > `widget build` still works, and runs `widget run`.
+   ```
+
+`scripts/docsify/check-contrast.js` measures each type in `calloutTitles`
+alongside the five.
 
 ## Embedding source files
 
@@ -353,6 +440,14 @@ template changed is an upstream change, a block only the site changed is a
 local edit, and a block both changed is a conflict. Without a recognized stamp
 it prints one diff, unclassified.
 
+The report names the docsify version the site loads. A site on an older major
+version than the template (a docsify 4 site, made before the template moved to
+docsify 5) gets an `Engine:` line saying the update moves it, and a list of the
+blocks the site keeps through the move, each written against the old version.
+[update-docs](../../update-docs/SKILL.md) walks that move, and docsify's own
+[upgrade guide](https://docsify.js.org/#/v5-upgrade) covers a site masthead
+didn't make.
+
 Its findings, each tied to a section of this page:
 
 | Rule | Reports |
@@ -366,6 +461,8 @@ Its findings, each tied to a section of this page:
 | `LINT-08` | A page no sidebar entry reaches, directly or through the pages it links |
 | `LINT-09` | No `docs/favicon.svg` |
 | `LINT-10` | A sidebar entry written `[**X**](path)`, a bold link, where a heading `**[X](path)**` was meant |
+| `LINT-11` | An alert docsify 5 won't render as written: flexible-alerts' `\|option` syntax (a plain quote), or a type outside GitHub's five the site doesn't title in `calloutTitles` (an untitled box) |
+| `LINT-12` | A `?id=` link to an id no heading on its page has under docsify 5 |
 
 ## More
 

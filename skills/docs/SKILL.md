@@ -35,6 +35,25 @@ A site on an engine masthead has no adapter for (MkDocs, Docusaurus, Sphinx,
 mdBook) isn't masthead's to maintain; say so rather than applying one engine's
 practices to another.
 
+## Check the engine's version before the work
+
+masthead's docsify template is on docsify 5. A hub made from an older template
+loads docsify 4 (`docsify@4/lib/docsify.min.js`, often beside
+`docsify-themeable`), and the reference no longer describes it: v5 changed the
+theme, the sidebar's markup, the search plugin, and the markdown renderer's API,
+so a fix written from the reference can miss on a v4 site. The update script's
+first lines say which the hub runs:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO_PATH] | head -6
+```
+
+When it prints `Engine:    docsify 4; the template is on docsify 5`, tell the
+user before doing the work they asked for, and recommend moving the hub first
+with `/masthead:update-docs`, which they run themselves. If they'd rather not
+move it now, do the work against what the site actually loads, and say which
+parts of the reference didn't apply.
+
 The engine's reference covers what every site gets, how links, pages, and
 navigation must be written to render, and how to verify a site in a browser. It
 ends with a list of the narrower pages (template notes, recipes, shared
