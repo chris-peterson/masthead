@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **New hubs run docsify 5.** The template uses docsify's own theme, callouts, and sidebar groups instead of three plugins last released in 2022, and the Dracula/Alucard palette carries over. `/masthead:update-docs` moves an existing hub: it says when the move happens, lists the site's own blocks to port, and flags alerts docsify 5 won't render (`LINT-11`) and `?id=` links to headings whose id changes (`LINT-12`). `/masthead:docs` checks which docsify a hub loads before working on it.
+- **`/masthead:update-docs` fetches a site's original template from its release tag.** It needs the network to sort a site's changes from the template's. Offline, it falls back to a single diff, and a note says why.
+
+### Fixed
+
+- **The copy button has an accessible name and a visible focus ring**, and now uses docsify-copy-code 3.
+- **Toggling the theme redraws diagrams** in the new theme instead of leaving them in the old one.
+- **flexible-alerts loads at a pinned major version**, so a breaking release can no longer reach every site unannounced.
+
 ## 0.4.0
 
 ### Breaking
