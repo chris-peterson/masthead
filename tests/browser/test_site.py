@@ -136,6 +136,29 @@ A heading that keeps the id docsify 4 gave it, so links made then still land.
 {FILLER}
 """
 
+# Headings named like identifiers: long, hyphenated, and nested, the shape
+# that wrapped at every hyphen in a fixed-width rail. The last is longer than
+# any rail should grow to hold.
+TOC = """\
+# Groups
+
+## widget-platform
+
+### acme-widget-platform-admin
+
+## parts-catalog
+
+### acme-parts-catalog-admin
+
+## assembly-events
+
+### acme-assembly-events-r53-users
+
+### acme-supplier-systems
+
+## an-identifier-name-far-too-long-for-any-contents-rail-to-hold-on-one-line
+"""
+
 SIDEBAR = """\
 - [Home](/)
 - **Guides**
@@ -165,6 +188,7 @@ def scaffold(path):
     (docs / "links.md").write_text(LINKS, encoding="utf-8")
     (docs / "reference.md").write_text(REFERENCE, encoding="utf-8")
     (docs / "glossary.md").write_text(GLOSSARY, encoding="utf-8")
+    (docs / "toc.md").write_text(TOC, encoding="utf-8")
     (docs / "_sidebar.md").write_text(SIDEBAR, encoding="utf-8")
     (docs / "favicon.svg").write_text(FAVICON, encoding="utf-8")
     index = docs / "index.html"  # a type of the site's own, titled the way a site does it
@@ -260,6 +284,49 @@ class SiteTest(unittest.TestCase):
                 )
                 self.assertLessEqual(over, 0)
                 self.shot(f"home-{width}")
+
+    # ── Page contents rail ───────────────────────────────────
+
+    def toc_rows(self, width=1280):
+        self.open("#/toc", width=width)
+        self.page.wait_for_selector(".page-toc a")
+        return self.page.evaluate("""() => {
+            const rail = document.querySelector('.page-toc');
+            const content = document.querySelector('main > .content');
+            return {
+                rail: rail.getBoundingClientRect().width,
+                padding: parseFloat(getComputedStyle(content).paddingRight),
+                rows: [...rail.querySelectorAll('a')].map(a => ({
+                    text: a.textContent,
+                    lines: Math.round((a.clientHeight - parseFloat(getComputedStyle(a).paddingTop)
+                        - parseFloat(getComputedStyle(a).paddingBottom))
+                        / parseFloat(getComputedStyle(a).lineHeight)),
+                    clipped: a.scrollWidth > a.clientWidth,
+                    title: a.title,
+                })),
+            };
+        }""")
+
+    def test_contents_rows_keep_to_one_line(self):
+        for width in (1280, 1600):
+            with self.subTest(width=width):
+                toc = self.toc_rows(width)
+                self.shot(f"toc-{width}")
+                for row in toc["rows"]:
+                    self.assertEqual(row["lines"], 1, row["text"])
+
+    def test_contents_rail_grows_to_fit_its_rows(self):
+        toc = self.toc_rows()
+        fits = [r for r in toc["rows"] if not r["text"].startswith("an-identifier")]
+        self.assertEqual([r["text"] for r in fits if r["clipped"]], [], "rows cut short")
+        self.assertEqual(toc["padding"], toc["rail"], "content clears the rail")
+
+    def test_a_row_too_long_for_the_rail_is_titled(self):
+        toc = self.toc_rows()
+        long = next(r for r in toc["rows"] if r["text"].startswith("an-identifier"))
+        self.assertTrue(long["clipped"])
+        self.assertEqual(long["title"], long["text"])
+        self.assertEqual([r["text"] for r in toc["rows"] if r["title"] and not r["clipped"]], [])
 
     # ── Copy button ──────────────────────────────────────────
 
