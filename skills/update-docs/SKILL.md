@@ -11,7 +11,9 @@ Bring a hub that already exists up to date. A site keeps the template as it was
 on the day it was made. Since then the template may have gained fixes and
 features, such as the page-contents rail, and the site's sidebar and pages may
 have drifted from the practices the engine reference describes. This skill
-finds both, shows the user each change, and applies only what they approve.
+finds both. Running it is the request to bring the site current, so it carries
+the template in, a move to a newer engine version included, and the user
+reviews the result. Fixes for findings are proposed, and wait for the user.
 
 Use `/masthead:init-docs` instead when the repo has no hub yet.
 
@@ -68,7 +70,8 @@ What to do depends on whether the site carries a stamp the script recognizes.
 
 Tell the user what each upstream change does for them in a sentence, so they
 don't have to read CSS to understand it ("adds the page-contents rail beside
-each page"). Local edits stay as they are without asking.
+each page"), then apply it: upstream changes are what the user ran this skill
+for. Local edits stay as they are without asking.
 
 For each conflict, the report prints two diffs: what the template changed and
 what the site changed. Show both, say what each side was trying to do, and ask
@@ -81,7 +84,7 @@ which to keep:
 - **Both:** take the template's, then re-apply the site's edit by hand, and
   show the result.
 
-Once the user has approved the changes:
+Once each conflict has a side:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO_PATH] --apply [--resolve <block>=site|template ...]
@@ -103,8 +106,9 @@ each hunk yourself, reading it against
 - **The site's own edit:** the site's side adds something the template never
   had, such as a project-specific color, an extra plugin, or a config option.
 
-List the hunks for the user in those two groups. After they approve, replace
-the file with the current template and re-apply each local edit by hand:
+List the hunks for the user in those two groups, then replace the file with
+the current template and re-apply each local edit by hand. The list is what
+they review the result against; don't wait on it.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO_PATH] --apply --adopt
@@ -117,47 +121,103 @@ local edits you re-applied show up as `local`.
 
 When the report opens with
 `Engine:    docsify 4; the template is on docsify 5`, bringing the site
-current also moves it to docsify 5. Say so up front, in a sentence: the theme,
-the sidebar's markup, the search plugin, and the markdown renderer all change,
-and the template drops three plugins v5 does itself (docsify-themeable for the
-core theme, flexible-alerts for its callouts, docsify-sidebar-collapse for its
-sidebar groups).
+current also moves it to docsify 5. Do the move. Don't recommend staying on
+docsify 4, and don't stop to ask whether to go ahead: the user asked for the
+site brought current, and an engine that has stopped getting fixes costs more
+the longer a site stays on it. A large unstamped diff, blocks written against
+docsify 4, or a theme built on a plugin docsify 5 drops make the move bigger.
+They're the work list, not a reason to put it off.
 
-Most of the move arrives as `upstream` blocks and applies like any other. Three
-things need more care than usual:
+Open with two short lists, then start the work in the same turn.
 
-- **Blocks the site keeps.** The report lists every `local` and `local-added`
-  block under "Kept from the site through the move". Each was written against
-  docsify 4. Read each one for what v5 changed: the theme's variable names
-  (`--base-color` is now `--color-text`, `--sidebar-nav-link-color` is
-  `--sidebar-link-color`), the sidebar's markup (a `**Section**` label is now
-  `li.group > p`), the search plugin's markup, and a markdown `renderer`
-  function, which now takes the token (`code(token)`, not `code(code, lang)`).
-  Propose the port for any that need one.
-- **Conflicts.** The template's side of a conflict is the v5 version. Keeping
-  the site's side keeps v4 code on a v5 site, so prefer taking the template's
-  and re-applying the site's edit by hand, ported.
-- **Pages.** `LINT-11` reports alerts docsify 5 won't render as written:
-  flexible-alerts' `|label:…` style options, which leave a plain quote, and a
-  type outside GitHub's five, such as its `[!ATTENTION]`, which leaves an
-  untitled box. Rewrite each as one of the five; a type the site wants to keep
-  can be titled and styled instead
-  ([a type of the site's own](../init-docs/references/docsify.md#a-type-of-the-sites-own)),
-  at the cost of showing as literal text on the forge. `LINT-12` reports `?id=` links whose heading id docsify 5
-  makes differently
-  ([heading ids](../init-docs/references/docsify.md#heading-ids)). Point
-  each at the new id, or pin the old one with `:id=` on the heading when people
-  link to it from outside the site.
-- **What readers notice.** Say it in the summary: links to a changed heading
-  id stop landing (above), `**Section**` groups no longer collapse, the sidebar
-  opens from a tab on the left edge at phone width, and the search index
-  rebuilds once in each reader's browser.
+**What the move changes.** The template's side, in a sentence: the theme, the
+sidebar's markup, the search plugin, and the markdown renderer all change, and
+the template drops three plugins v5 does itself (docsify-themeable for the core
+theme, flexible-alerts for its callouts, docsify-sidebar-collapse for its
+sidebar groups). Then this site's side, one line each: every block the report
+lists under "Kept from the site through the move" and what porting it takes,
+and every page `LINT-11` or `LINT-12` names.
 
-An unstamped docsify 4 site comes back as one diff, as below; the same three
-points apply when you sort it.
+**How it will be validated.** The before-and-after screenshots and the
+acceptance criteria below, then the engine's checks (step 4).
 
-Check the moved site in a browser before calling it done (step 4): every page,
-both themes, search, and the deep links into a page with diagrams.
+Then:
+
+1. **Branch.** Unless the repo is already on a branch other than its default,
+   create one (`docs/docsify-5`), so the move is one change to review and to
+   back out whole.
+2. **Capture the before**, before anything is written. Shoot every sidebar
+   page in both themes, into the session's scratch directory:
+
+   ```bash
+   uv run -q --with playwright==1.65.2 playwright install chromium
+   uv run -q --with playwright==1.65.2 python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/screenshots.py" docs --out <scratch>/before
+   ```
+
+   It needs `uv` and the network. If either is missing, say so and take the
+   shots with Playwright's MCP tools instead, one per sidebar page in each
+   theme. The script records each page's script errors and failed requests
+   too: a problem already there before the move isn't one the move caused.
+3. **Write the acceptance criteria**, targeted at this site, to
+   `<scratch>/acceptance.md`. Each one names a page and what someone looking
+   at it should see. "The site works" isn't a criterion. Draw them from:
+   - each block the site keeps, and each local edit in an unstamped diff: what
+     it puts on screen ("the role cards on /roles keep their border and badge
+     colors in both themes");
+   - each plugin or renderer of the site's own ("the diagrams on
+     /architecture render, and redraw when the theme is toggled");
+   - the sidebar: every group and entry still there and in order, and what a
+     sidebar generator of the site's own produces;
+   - the links people use: each `?id=` link `LINT-12` touched lands on its
+     heading, and pinned ids still land;
+   - what the engine checks give every site: every sidebar entry opens,
+     search finds every heading, contrast passes in both themes.
+
+   Under a separate heading, list the **expected changes**, so they aren't
+   reviewed as regressions: the core theme's look, `**Section**` groups no
+   longer collapse, the sidebar opens from a tab on the left edge at phone
+   width, the page-contents rail, the copy buttons, and the search index
+   rebuilding once in each reader's browser.
+4. **Apply the move**, as for any update (above), with these on top:
+   - **Blocks the site keeps.** Each was written against docsify 4. Port what
+     v5 changed: the theme's variable names (`--base-color` is now
+     `--color-text`, `--sidebar-nav-link-color` is `--sidebar-link-color`),
+     the sidebar's markup (a `**Section**` label is now `li.group > p`), the
+     search plugin's markup, and a markdown `renderer` function, which now
+     takes the token (`code(token)`, not `code(code, lang)`).
+   - **Conflicts.** The template's side of a conflict is the v5 version, and
+     keeping the site's keeps v4 code on a v5 site. Take the template's
+     (`--resolve <block>=template`) and re-apply the site's edit by hand,
+     ported, without stopping to ask; the summary shows both sides.
+   - **An unstamped site** comes back as one diff (above). The same points
+     apply when you sort it.
+   - **Pages.** Fix `LINT-11` and `LINT-12` as part of the move, since the
+     move is what breaks them. `LINT-11` reports alerts docsify 5 won't render
+     as written: flexible-alerts' `|label:…` style options, which leave a plain
+     quote, and a type outside GitHub's five, such as its `[!ATTENTION]`,
+     which leaves an untitled box. Rewrite each as one of the five; a type the
+     site wants to keep can be titled and styled instead
+     ([a type of the site's own](../init-docs/references/docsify.md#a-type-of-the-sites-own)),
+     at the cost of showing as literal text on the forge. `LINT-12` reports
+     `?id=` links whose heading id docsify 5 makes differently
+     ([heading ids](../init-docs/references/docsify.md#heading-ids)). Point
+     each at the new id, or pin the old one with `:id=` on the heading when
+     people link to it from outside the site.
+5. **Validate.** Shoot the after, paired with the before:
+
+   ```bash
+   uv run -q --with playwright==1.65.2 python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/screenshots.py" docs --out <scratch>/after --before <scratch>/before
+   ```
+
+   It exits 1 when a page has a problem its before shot didn't, and writes
+   `compare.html`, each shot beside its before. Look at every pair, then check
+   each acceptance criterion and mark it passed or failed, with the shot or
+   check that shows it. A failure is the next thing to fix, not a reason to
+   back the move out; fix it and shoot again. Then run step 4's checks.
+
+Only a choice that's the user's alone stops the work, such as dropping a
+feature of the site's that has no v5 equivalent. Ask it when you reach it, with
+a recommendation, and carry on with the rest.
 
 ### A local edit that fixes the template
 
@@ -221,7 +281,9 @@ open every sidebar entry, since a docsify 404 renders inside a page that
 loaded fine, and run the search and contrast checks
 ([verifying the site](../init-docs/references/docsify.md#verifying-the-site)).
 After a template update, look at a long page on a wide window too: the rail
-should list its headings and follow the scroll.
+should list its headings and follow the scroll. After a move to a newer docsify,
+also check search and the deep links into a page with diagrams, in both themes,
+and finish the acceptance criteria (step 2).
 
 `--check` exits 1 while the template has moved on or any finding is open. A
 repo that wants to know when its hub falls behind can run it in CI.
@@ -236,3 +298,8 @@ End with what changed and what didn't:
 - the findings left, each with the reason (the user declined, or it needs
   something only they can provide, such as a favicon design they want to make),
 - pages turned away to another audience, and where they belong.
+
+After a move to a newer docsify, lead with the move: each acceptance criterion
+with passed or failed and what showed it, the path to `compare.html`, the
+blocks ported and how, and the expected changes a reader will notice. Leave
+committing the branch to the user.

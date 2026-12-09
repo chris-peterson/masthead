@@ -87,6 +87,13 @@ choice in it fixes something a plugin got wrong on a real site
   a search result's snippet is a `p.content` too, and a bare `.content` rule
   squeezed every snippet to a word per line. A page with fewer than two headings gets no
   rail and no padding.
+- **A row never wraps.** Headings named like identifiers
+  (`acme-widget-platform-admin`) broke at every hyphen in a fixed 220px column,
+  so the plugin measures the rows and widens the rail to the widest one, from
+  `--page-toc-width` up to `--page-toc-max-width` (320px). A row wider than
+  that ends in an ellipsis and carries its full text as a `title`. The width is
+  set on `body` as `--page-toc-width`, so the content's padding follows it, and
+  re-measured on resize and once fonts load.
 - **The rail's top padding clears the 80px source-link corner.**
 
 A site turns it off with `pageToc: false` in `window.$docsify`. A page that

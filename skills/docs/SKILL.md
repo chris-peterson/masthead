@@ -50,9 +50,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/init-docs/scripts/docsify/update.py" [REPO
 
 When it prints `Engine:    docsify 4; the template is on docsify 5`, tell the
 user before doing the work they asked for, and recommend moving the hub first
-with `/masthead:update-docs`, which they run themselves. If they'd rather not
-move it now, do the work against what the site actually loads, and say which
-parts of the reference didn't apply.
+with `/masthead:update-docs`, which they run themselves. Recommend it plainly:
+it makes the move on a branch, with before-and-after screenshots of every page
+and acceptance criteria written for the site, so the size of the site's own
+customizations is no reason to stay. If they'd rather not move it now, do the
+work against what the site actually loads, and say which parts of the
+reference didn't apply.
 
 The engine's reference covers what every site gets, how links, pages, and
 navigation must be written to render, and how to verify a site in a browser. It

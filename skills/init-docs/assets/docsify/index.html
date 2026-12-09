@@ -659,9 +659,12 @@
          screens wide enough for a third column. The pageToc plugin builds
          it. Below 1280px the column would squeeze the content, so the rail
          stays hidden there, and in print. The top padding clears the
-         80px source-link corner. */
+         80px source-link corner. A row never wraps: the plugin widens the
+         rail to its widest row, from --page-toc-width up to
+         --page-toc-max-width, and a row wider still ends in an ellipsis. */
     :root {
       --page-toc-width:                    220px;
+      --page-toc-max-width:                320px;
       --page-toc-link-color:               var(--sidebar-link-color);
       --page-toc-link-color--active:       var(--sidebar-link-color-active);
       /* Darkened in light mode: plain alucard-comment is 4.4:1 on the page. */
@@ -703,7 +706,9 @@
       border-left: 2px solid transparent;
       color: var(--page-toc-link-color);
       text-decoration: none;
-      overflow-wrap: anywhere;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       transition: color 0.2s ease;
     }
     .page-toc a:hover {
@@ -1086,7 +1091,10 @@
         // whose text is a link would put that outbound link in the rail.
         // Rows indent by nesting, not by tag level, so an h4 straight under an
         // h2 sits one step in. The highlighted row is the last heading whose
-        // top has passed the top of the window. `pageToc: false` in $docsify
+        // top has passed the top of the window. Rows don't wrap, so the rail
+        // takes the width of its widest row, between the stylesheet's
+        // --page-toc-width and --page-toc-max-width; a row cut short past that
+        // carries its full text as a title. `pageToc: false` in $docsify
         // turns the rail off; a page that re-renders its headings dispatches
         // `masthead:content-changed` on document to rebuild it.
         function pageToc(hook) {
@@ -1112,11 +1120,30 @@
             scheduled = true;
             requestAnimationFrame(highlight);
           }
+          // Measured, not set in CSS: content beside the fixed rail pads by its
+          // width, so the two have to agree on one number.
+          function fit() {
+            if (!rail) return;
+            document.body.style.removeProperty('--page-toc-width');
+            if (!rail.getClientRects().length) return;  // hidden below the breakpoint
+            var root = getComputedStyle(document.documentElement);
+            var min = parseFloat(root.getPropertyValue('--page-toc-width'));
+            var max = parseFloat(root.getPropertyValue('--page-toc-max-width'));
+            var over = 0;
+            rows.forEach(function (row) { over = Math.max(over, row.link.scrollWidth - row.link.clientWidth); });
+            var width = Math.min(max, Math.max(min, rail.offsetWidth + over + (over ? 1 : 0)));
+            if (width > min) document.body.style.setProperty('--page-toc-width', width + 'px');
+            rows.forEach(function (row) {
+              if (row.link.scrollWidth > row.link.clientWidth) row.link.title = row.link.textContent;
+              else row.link.removeAttribute('title');
+            });
+          }
           function build() {
             if (rail) rail.remove();
             rail = null;
             rows = [];
             document.body.classList.remove('has-page-toc');
+            document.body.style.removeProperty('--page-toc-width');
             if (window.$docsify.pageToc === false) return;
             var route = location.hash.split('?')[0] || '#/';
             var stack = [];
@@ -1149,12 +1176,14 @@
             });
             document.body.appendChild(rail);
             document.body.classList.add('has-page-toc');
+            fit();
+            if (document.fonts) document.fonts.ready.then(fit);
             highlight();
           }
           hook.doneEach(build);
           hook.mounted(function () {
             window.addEventListener('scroll', schedule, { passive: true });
-            window.addEventListener('resize', schedule);
+            window.addEventListener('resize', function () { fit(); schedule(); });
             document.addEventListener('masthead:content-changed', build);
           });
         }

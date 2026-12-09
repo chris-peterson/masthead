@@ -410,6 +410,17 @@ of the served site. Each is clean when its `problems` list is empty.
   and controls under 3:1. Run it after changing the template's colors or any
   rule with a broad selector. Reading the CSS misses plugin-injected colors.
 
+A third script shows what a change did to every page:
+
+- **`scripts/docsify/screenshots.py`** serves the site and shoots every
+  sidebar page in both themes, plus the home page at phone width, recording
+  each page's script errors, failed requests, and docsify not-found pages. Run
+  it before a template update or an engine move and again after, with
+  `--before` pointing at the first run: it writes `compare.html`, each shot
+  beside its before, and exits 1 when a page has a problem it didn't have
+  before. It needs `uv` and the network
+  (`uv run -q --with playwright==1.65.2 python3 screenshots.py docs --out <dir>`).
+
 Serve the site with a cache-busting query (`/?v=<n>#/`): a browser holding the
 old `index.html` checks the old CSS.
 
@@ -444,7 +455,9 @@ The report names the docsify version the site loads. A site on an older major
 version than the template (a docsify 4 site, made before the template moved to
 docsify 5) gets an `Engine:` line saying the update moves it, and a list of the
 blocks the site keeps through the move, each written against the old version.
-[update-docs](../../update-docs/SKILL.md) walks that move, and docsify's own
+[update-docs](../../update-docs/SKILL.md) makes that move rather than advising
+against it, validated by before-and-after screenshots and acceptance criteria
+written for the site, and docsify's own
 [upgrade guide](https://docsify.js.org/#/v5-upgrade) covers a site masthead
 didn't make.
 

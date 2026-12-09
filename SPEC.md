@@ -346,7 +346,10 @@ classify them by reading the template notes before proposing any change.
 #### `UPDATE-06`
 When applying a template update, masthead shall carry every upstream change into
 the site and keep every local edit, and if one part of the site holds both, then
-it shall show the user both versions and ask which to keep.
+it shall show the user both versions and ask which to keep, except in a move to
+a newer major engine version, where it shall take the template's version,
+re-apply the site's edit ported to the new version, and show both in its
+summary.
 
 #### `UPDATE-07`
 When the update script writes the current template into a site, it shall stamp
@@ -362,8 +365,10 @@ masthead shall put it through the audience test (`AUDIENCE-01` to
 `AUDIENCE-06`) before adding it to the sidebar.
 
 #### `UPDATE-10`
-masthead shall show each change it proposes and apply none until the user
-approves it.
+masthead shall carry the template's changes into the site without waiting for
+approval, and shall show each fix it proposes for a finding and apply none until
+the user approves it, except the fixes a move to a newer major engine version
+needs (`LINT-11`, `LINT-12`), which are part of the move.
 
 #### `UPDATE-11`
 Before reporting done, `/masthead:update-docs` shall run the site checks
@@ -378,6 +383,31 @@ with the reason it was left.
 If the site loads an older major version of the engine than the current
 template, then the update script shall say so, and shall list each block the
 site keeps through the move as one to check against the new version.
+
+#### `UPDATE-14`
+If the site loads an older major version of the engine than the current
+template, then `/masthead:update-docs` shall move it to the new version rather
+than recommend staying, and before writing anything shall say what the move
+changes and how it will be validated.
+
+#### `UPDATE-15`
+When moving a site to a newer major engine version, masthead shall work on a
+branch other than the default, screenshot every sidebar page in both themes
+before writing anything, and write acceptance criteria naming what each of the
+site's own customizations should look like after the move, apart from the
+changes the new version makes on purpose.
+
+#### `UPDATE-16`
+Before reporting a move to a newer major engine version done, masthead shall
+screenshot every sidebar page again, compare each shot with its before, and
+report each acceptance criterion as passed or failed with what showed it.
+
+#### `UPDATE-17`
+The docsify adapter shall provide a screenshot script that shoots every sidebar
+page of a served site in both themes, records each page's script errors, failed
+requests, and not-found pages, and, given an earlier run, writes a page pairing
+each shot with its earlier one and exits non-zero when a page has a problem its
+earlier shot didn't.
 
 ### `LINT`
 Hub checks (the findings `/masthead:update-docs` reports)

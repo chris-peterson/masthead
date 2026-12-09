@@ -37,8 +37,11 @@ It carries in the template's fixes and features, such as the page-contents
 rail, while keeping the edits made to the site since. It also checks the sidebar
 and pages against the practices docsify needs (one form per sidebar level,
 links that resolve on the host, every page reachable) and proposes a fix for
-each problem it finds. Nothing changes until you approve it. Details are on the
-[update-docs page](/skills/update-docs).
+each problem it finds. The template's changes go in as part of the run, a move
+to a newer docsify included: it says what the move changes, screenshots every
+page before and after, and checks the result against acceptance criteria it
+writes for your site. Fixes to your pages wait for your approval. Details are
+on the [update-docs page](/skills/update-docs).
 
 > [!WARNING]
 > init-docs stops rather than overwrite a docs site that already exists: one
