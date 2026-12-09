@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **`/masthead:update-docs` moves a docsify 4 hub to docsify 5 instead of advising you to stay.** It says what the move changes, works on its own branch, screenshots every sidebar page in both themes before and after, and checks the result against acceptance criteria it writes for your site's customizations.
+- **`/masthead:update-docs` applies the template's changes without waiting for approval.** Fixes to your own pages still wait for you.
+
+### Fixed
+
+- **Page-contents rail rows no longer wrap.** The rail widens to fit its longest heading, up to 320px, and a heading longer than that is cut off with an ellipsis and shows its full text on hover.
+
 ## 0.5.0
 
 ### Changed
