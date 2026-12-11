@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A recipe for an interactive chart page.** The docsify recipes cover what a live chart runs into on a hub that the prose pages don't: canvas colors that come out black under the template's `light-dark()` tokens, filters kept in the route's query when docsify ignores query-only changes, a filtered chart that redraws dimmed, and a page that needs to be wider than the content column and to stop its animation when the reader leaves.
+
 ## 0.6.0
 
 ### Changed

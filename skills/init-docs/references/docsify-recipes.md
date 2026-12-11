@@ -250,6 +250,66 @@ The icon stays invisible at rest and fades in on row hover (or keyboard focus), 
 
 Same `?id=` deep-link the title-pinning and auto-open patterns above already handle. Pairing this with **Pin the document title to the page H1** keeps the tab labeled by page, not by the clicked row. Under a shared loader, this registers through `$docsify.plugins` and so is subject to the late-registration trap in *Registration order in the shared loader* ([the shared loader](docsify-shared-loader.md)): load it before docsify core.
 
+### An interactive chart page: canvas colors, view state, a wide stage
+
+A page that draws a live chart (a canvas of moving marks over an SVG layout, fed
+from a JSON file the build writes beside the pages) runs into four traps the
+prose pages never hit. Wire it from `doneEach` like the rest, as one
+`setupX()` that finds its root and returns when it isn't on the page.
+
+**Resolve colors through a computed `color`, never `getPropertyValue`.** Every
+themed value in the template is a `light-dark()` pair, and reading a custom
+property returns its declared text: `light-dark(#0b7c8c, #8be9fd)`, which a
+canvas `fillStyle` silently rejects, so marks paint black or not at all. A
+probe element resolves it in the current scheme:
+
+```javascript
+var probe = document.createElement('i');
+probe.hidden = true; root.appendChild(probe);
+function color(token) {
+  probe.style.color = 'var(' + token + ')';
+  return getComputedStyle(probe).color;     // "rgb(11, 124, 140)"
+}
+```
+
+Cache the results, and clear the cache and redraw when the theme changes: a
+`MutationObserver` on `<html>`'s `data-theme`, plus a `change` listener on
+`matchMedia('(prefers-color-scheme: dark)')` for readers on the system setting.
+SVG `fill`/`stroke` attributes take the same resolved value, or set them as
+`style` properties with `var()` so the cascade does the work.
+
+**Keep view state in the route's query, and sync it yourself.** Filters belong
+in the URL so a link carries them (the template keeps `localStorage` for chrome
+preferences). Write them with `history.replaceState` on the hash
+(`#/flow?groups=a,b`), which neither adds a history entry nor makes docsify
+re-render. The catch runs the other way: docsify doesn't re-render for a
+query-only change either, so a pasted link to the same page fires no
+`doneEach`. Listen for `hashchange`, check that the page is still the one on
+screen, and re-read the query:
+
+```javascript
+window.addEventListener('hashchange', function () {
+  if (chart && chart.root.isConnected && location.hash.indexOf('#/flow') === 0) chart.syncFromUrl();
+});
+```
+
+**Clear the hover state on every redraw.** A click that filters usually lands
+on the thing the pointer is over, so the hover that dimmed everything else is
+still set when the chart redraws, and the filtered chart comes back dimmed.
+Start each render by dropping the hover set and its class; dim only from
+`pointerenter`.
+
+**Give the chart its own width, and its own lifetime.** The content column caps
+prose at a readable width; lift it for this page only with
+`.markdown-section:has(.flow) { max-width: none; }`, and put the chart in a
+stage with `overflow: auto` and a fixed height, so its column headers can be
+`position: sticky` inside it. Load a heavy library (d3, a layout plugin) the
+first time the page opens, by appending a `<script>` and awaiting its `load`,
+so the rest of the hub never pays for it. A docsify route change replaces the
+page's DOM but not your `requestAnimationFrame` loop or `window` listeners:
+`setupX()` stops the previous instance whenever its root is gone or has been
+replaced.
+
 ### Version persisted UI state
 
 When a docsify site uses `localStorage` for client-side filter state, persisted values can outlive a schema/semantic change and leave returning visitors with a "broken default." If you flip the meaning of a stored value (e.g. inverting a toggle's pressed/unpressed semantics, or changing a single-select to multi-select), bump the storage key:
