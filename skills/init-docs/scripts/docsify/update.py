@@ -21,7 +21,8 @@ Two jobs, both reported before anything is written:
    out, with a note naming the cause.
 
 2. Findings. Check the sidebar and pages against the practices the docsify
-   reference describes, each with a rule ID (LINT-02..h in SPEC.md), the
+   reference describes, and the pipeline's Pages jobs for one that can publish
+   a branch over the live site, each with a rule ID (LINT-02..13 in SPEC.md), the
    file and line, and the reference section that explains it.
 
 --apply writes the merged template (upstream changes in, local edits kept) and
@@ -51,8 +52,12 @@ from urllib.parse import unquote
 import init
 import template_blocks as tb
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import pages_jobs  # noqa: E402  (engine-neutral, one level up)
+
 REFERENCE = "skills/init-docs/references/docsify.md"
 INIT_SKILL = "skills/init-docs/SKILL.md"
+CI_REFERENCE = "skills/init-docs/references/ci-integration.md"
 RULES = {
     "LINT-02": (REFERENCE, "Pick one form per level"),
     "LINT-03": (REFERENCE, "Give every entry its own href"),
@@ -65,6 +70,7 @@ RULES = {
     "LINT-10": (REFERENCE, "A linked section heading"),
     "LINT-11": (REFERENCE, "Annotations"),
     "LINT-12": (REFERENCE, "Heading ids"),
+    "LINT-13": (CI_REFERENCE, "Branch previews"),
 }
 
 STATUS_TEXT = {
@@ -266,11 +272,20 @@ def compare_template(repo, index):
 
     if base_raw is None:
         report["mode"] = "unclassified"
+        diff = udiff(tb.normalize(site), tb.normalize(current), "site", "current template")
         if fallback:
             report["fallback"], note = fallback
             report["note"] = f"{note}, so its blocks can't be classified"
-        diff = udiff(tb.normalize(site), tb.normalize(current), "site", "current template")
+        elif diff:
+            report["note"] = ("the site carries no stamp naming the template it was made from, "
+                              "so its blocks can't be classified")
         report["diff"] = diff
+        if engine_moves(report) and diff:
+            # Without the original nothing says which differences are the site's
+            # own, so every block that differs is one to check if it's carried over.
+            current_blocks = dict(tb.split_blocks(current))
+            report["engine"]["kept"] = [name for name, text in tb.split_blocks(site)
+                                        if current_blocks.get(name) != text] if tb.has_markers(site) else []
         report["up_to_date"] = not diff and st is not None and st[1] == current_fp
         return report, site, {"current": current, "generator": tb.generator(template)}
 
@@ -629,6 +644,16 @@ def find_issues(repo, docs, site_text):
             out.append(finding("LINT-08", f"{docs_rel}/{page_rel}", 1,
                                "no sidebar entry reaches this page, directly or through the pages it links"))
 
+    # Pipeline: a Pages job another branch can run, with no path_prefix,
+    # publishes that branch over the live site.
+    branch = init.default_branch(repo)
+    for job in pages_jobs.pages_jobs(repo, branch):
+        if job["status"] == "off-default":
+            out.append(finding("LINT-13", job["file"], job["line"],
+                               f"the Pages job `{job['name']}` can run on a branch other than {branch} and sets no "
+                               "`pages.path_prefix`, so a run there publishes that branch over the live site; "
+                               f"limit it to {branch}, or publish other branches as previews"))
+
     if not (docs / "favicon.svg").is_file():
         out.append(finding("LINT-09", f"{docs_rel}/favicon.svg", 0,
                            "the site has no favicon.svg, its browser icon, sidebar logo, and home page icon"))
@@ -683,6 +708,12 @@ def print_report(report, findings, show_diff):
             print("Template: the site differs from the current template. Without the template it was made "
                   "from, the differences can't be told apart; read them against the template notes:")
             print(report["diff"], end="")
+            if engine_moves(report):
+                kept = engine.get("kept")
+                print(f"\nThe move to docsify {engine['template']} replaces the file, so any of the site's own "
+                      "edits are carried over by hand; check each one carried still works there"
+                      + (f". Blocks that differ: {', '.join(kept)}" if kept else
+                         " (the site has no block markers, so read the whole diff)"))
         else:
             print("Template: the site matches the current template" +
                   ("." if report["up_to_date"] else ", but carries no stamp; --apply --adopt adds one."))

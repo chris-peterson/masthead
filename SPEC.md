@@ -275,6 +275,14 @@ on, and each deployment's URL and path prefix, reading the project and host from
 the origin remote unless `--project` and `--hostname` are passed; if GitLab
 refuses a change, then it shall exit non-zero naming the role the change needs.
 
+#### `PUBLISH-15`
+When a GitLab pipeline file holding a Pages job (the root `.gitlab-ci.yml` or a
+file it includes locally) comes into an agent's context, masthead shall bring
+its branch-preview guidance once per session, and again after the conversation
+is compacted, naming each Pages job that can publish a non-default branch over
+the live site; where the pipeline has no Pages job, or every one already
+publishes branches as previews, it shall bring nothing.
+
 ### `CHECK`
 Site checks
 
@@ -463,3 +471,8 @@ title in `calloutTitles`, which shows as a box with no title.
 The docsify update script shall report a `?id=` link, in the sidebar or a page,
 whose target page has no heading or element with that id under docsify 5's
 heading-id rules.
+
+#### `LINT-13`
+The update script shall report a GitLab Pages job that can run on a branch
+other than the default one and doesn't publish under a path prefix, since a run
+there publishes that branch over the live site.

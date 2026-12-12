@@ -15,12 +15,18 @@ skills/init-docs/    /masthead:init-docs: SKILL.md is the engine-neutral flow;
                      references/<engine>*.md are one engine's adapter;
                      scripts/gitlab_pages.py reads and sets a GitLab
                      project's Pages domain
+skills/init-docs/scripts/pages_jobs.py
+                     finds a GitLab pipeline's Pages jobs and where each can
+                     publish from; LINT-13 and the hook share it
 skills/update-docs/  /masthead:update-docs: brings an existing hub current;
                      its script is the engine's update.py under
                      skills/init-docs/scripts/<engine>/
 skills/docs/         /masthead:docs: finds the hub's engine and loads that
                      adapter's references for work on a site; routes
                      standing one up or updating it to the two skills above
+hooks/               hooks.yml is the source of record (shipyard generates
+                     hooks.json); pages-guidance.py brings the branch-preview
+                     guidance when a pipeline with a Pages job is read
 scripts/announce.sh  prints masthead's interop announcements (content.routed)
 tests/               unit tests for the scripts (`just test`); tests/browser/
                      scaffolds a site and drives it in Chromium (`just test-browser`)

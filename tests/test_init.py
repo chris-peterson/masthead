@@ -252,6 +252,9 @@ class InitTest(unittest.TestCase):
         r = self.repo.run("--force")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("window.$docsify", self.repo.read("docs/index.html"))
+        # --force replaces index.html and nothing else: no CI, recipe, or .gitignore appear
+        for rel in (".github/workflows/deploy-docs.yml", "justfile", ".gitignore"):
+            self.assertFalse((self.repo.path / rel).exists(), rel)
 
     def test_other_engine_refused(self):
         for rel, needle in (("mkdocs.yml", "MkDocs"), ("plugin.yml", "shipyard")):
@@ -276,9 +279,19 @@ class InitTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((self.repo.path / ".github/workflows/deploy-docs.yml").exists())
         self.assertIn("ci-integration.md", r.stdout)
+        self.assertIn("  publish-docs:\n", r.stdout)  # the job to add, printed
+        self.assertIn("actions/deploy-pages@v4", r.stdout)
         just = self.repo.read("Justfile")
         self.assertIn("build:", just)
         self.assertIn("docs:", just)
+
+    def test_existing_sidebar_gets_a_requirements_follow_up(self):
+        self.repo.write("SPEC.md", "# Spec\n")
+        self.repo.write("docs/_sidebar.md", "- [Mine](/README.md)\n")
+        r = self.repo.run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Add a Requirements entry for the spec", r.stdout)
+        self.assertEqual(self.repo.read("docs/_sidebar.md"), "- [Mine](/README.md)\n")
 
     def test_seeds_are_not_overwritten(self):
         self.repo.write("docs/README.md", "# Mine\n")
