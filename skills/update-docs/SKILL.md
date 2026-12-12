@@ -1,6 +1,7 @@
 ---
 name: update-docs
 disable-model-invocation: true
+background: false
 description: This skill should be used when the user wants an existing documentation hub brought up to date, such as "/masthead:update-docs", "update the docs site", "this docsify site needs the latest fixes", "fix the sidebar on our docs", "add a table of contents to the docs", or "check the docs hub against best practices". Carries the engine template's fixes and features into a site made earlier (keeping the site's own edits), and reports where its sidebar and pages depart from the engine's practices, proposing a fix for each.
 argument-hint: "[repo path]"
 ---
@@ -246,6 +247,11 @@ sidebar entries with the same mistake) into one proposal.
 | `LINT-10` | A sidebar entry written `[**X**](path)` | Move the bold outside the link: `**[X](path)**` |
 | `LINT-11` | An alert docsify 5 won't render as written (`[!NOTE\|label:…]`, or an untitled `[!ATTENTION]`) | Use one of GitHub's five: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`; or, for a type the site keeps, [title and style it](../init-docs/references/docsify.md#a-type-of-the-sites-own) |
 | `LINT-12` | A `?id=` link to a heading id docsify 5 doesn't give | Point the link at the heading's id, or pin the old id with `:id=` on the heading |
+| `LINT-13` | A GitLab Pages job another branch can run, with no `pages.path_prefix`, so a run there publishes over the live site | Ask which tier the project is on first. On Free, limit the job to the default branch; on Premium or Ultimate, offer the previews job ([CI reference](../init-docs/references/ci-integration.md#branch-previews)) |
+
+A `LINT-13` job is the user's pipeline, not the hub's, and its fix depends on a
+tier the script can't see: ask, as init-docs does before it writes previews,
+and change only the Pages job.
 
 A page no sidebar entry reaches isn't automatically a missing sidebar entry. Ask
 of it what init-docs asks of every page: could someone who only uses what the

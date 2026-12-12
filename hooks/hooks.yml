@@ -1,0 +1,12 @@
+# Source of record for masthead's hooks; shipyard generates hooks.json.
+hooks:
+  - event: SessionStart
+    matcher: compact
+    command: 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/pages-guidance.py" after-compact'
+    timeout: 5
+    description: Lets the branch-preview guidance come back after a compaction, which may have dropped it.
+  - event: PostToolUse
+    matcher: Read|Edit|Write|MultiEdit|Bash
+    command: 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/pages-guidance.py" post-tool-use'
+    timeout: 10
+    description: Brings the branch-preview guidance, once per session, when a GitLab pipeline with a Pages job comes into context, and names a Pages job that can publish a branch over the live site.

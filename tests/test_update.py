@@ -81,6 +81,7 @@ class Plugin:
         self.root = Path(self.tmp.name)
         self.skill = self.root / "skills" / "init-docs"
         shutil.copytree(SCRIPTS, self.skill / "scripts" / "docsify")
+        shutil.copy(SCRIPTS.parent / "pages_jobs.py", self.skill / "scripts")  # update.py imports it
         (self.skill / "assets" / "docsify").mkdir(parents=True)
         self.template = self.skill / "assets" / "docsify" / "index.html"
         self.version = version
@@ -392,6 +393,17 @@ class UpdateFromDocsify4Test(unittest.TestCase):
         self.assertEqual({b["block"]: b["status"] for b in report["blocks"]}, {"palettes": "local"})
         self.assertEqual(self.update("--check").returncode, 0)
 
+    def test_unstamped_move_lists_the_blocks_that_differ(self):
+        site = self.index.read_text(encoding="utf-8")
+        self.index.write_text("\n".join(l for l in site.split("\n") if 'name="generator"' not in l), encoding="utf-8")
+        report = json.loads(self.update("--json").stdout)["template"]
+        self.assertEqual(report["mode"], "unclassified")
+        self.assertIn("carries no stamp", report["note"])
+        self.assertIn("palettes", report["engine"]["kept"])
+        r = self.update()
+        self.assertIn("Note:      the site carries no stamp", r.stdout)
+        self.assertIn("Blocks that differ:", r.stdout)
+
 
 class EngineTest(unittest.TestCase):
     def test_reads_the_major_off_the_core_script(self):
@@ -423,6 +435,7 @@ class UpdateUnstampedTest(unittest.TestCase):
         r = run(UPDATE, self.repo.path)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Stamp:     none", r.stdout)
+        self.assertIn("Note:      the site carries no stamp", r.stdout)
         self.assertIn("-      subMaxLevel: 2,", r.stdout)
         self.assertIn("+      subMaxLevel: 0,", r.stdout)
 

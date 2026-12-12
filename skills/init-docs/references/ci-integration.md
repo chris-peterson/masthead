@@ -100,10 +100,55 @@ branch, so a reader can tell which change a preview shows, and it's the
 convention other repos' pages jobs already use. Each preview is a
 `preview/<branch-slug>` environment, which an open merge request from that
 branch links. It expires after a week; a later push publishes it again. The job sets the
-week through a variable (GitLab's own default is 24 hours) and pins the live
-site's expiry to `never`, since GitLab doesn't document whether `expire_in`
-reaches the unprefixed deployment. A variable in `expire_in` needs GitLab 17.11
-or later.
+week through a variable and pins the live site's expiry to `never`, since GitLab
+doesn't document whether `expire_in` reaches the unprefixed deployment. A
+variable in `expire_in` needs GitLab 17.11 or later.
+
+**Expiry, without `expire_in`.** GitLab documents 24 hours as the default for a
+parallel deployment, which a self-managed instance's administrator can change,
+and removes a merge request pipeline's preview when the merge request closes or
+merges. A deployment the Pages API reports with `expires_at: null` is one that
+won't expire: the unprefixed live site, or a preview on an instance whose
+default was set to never. Set `expire_in` on the job rather than relying on
+either.
+
+**A Pages job without a prefix publishes over the live site.** A `pages` job
+that any branch can run (a rule with no branch condition, a catch-all
+`when: manual`, or no rules at all) and that sets no `path_prefix` publishes
+that branch's site in place of the live one. Running it by hand on a feature
+branch "to see the change" replaces what every reader sees, with no preview URL
+to find, until the default branch publishes again. `/masthead:update-docs`
+reports such a job as LINT-13. On GitLab Free, the fix is to limit the job to
+the default branch (`- if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`); on
+Premium or Ultimate, it's the previews job below.
+
+The previews job, as `init.py --previews` writes it (with a `cp` of the spec
+into `docs/` first in a spec-driven repo):
+
+```yaml
+pages:
+  stage: deploy
+  variables:
+    PAGES_PREFIX: ""
+    PAGES_ENV: pages
+    PAGES_EXPIRE: never
+  script:
+    - mkdir -p public
+    - cp -r docs/* public/
+  pages:
+    path_prefix: "$PAGES_PREFIX"
+    expire_in: $PAGES_EXPIRE
+  environment:
+    name: $PAGES_ENV
+    url: $CI_PAGES_URL
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH
+      variables:
+        PAGES_PREFIX: preview-$CI_COMMIT_REF_SLUG
+        PAGES_ENV: preview/$CI_COMMIT_REF_SLUG
+        PAGES_EXPIRE: 1 week
+```
 
 **Parallel deployments need GitLab Premium or Ultimate.** GitLab doesn't
 document what a Free-tier project does with a `path_prefix`, and the failure

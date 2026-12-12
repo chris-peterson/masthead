@@ -348,6 +348,48 @@ def gitlab_pages_job(spec, previews):
     )
 
 
+def github_steps(spec):
+    """The deploy steps: check out, copy the spec in, upload docs/, deploy."""
+    spec_step = (
+        "      - name: Copy SPEC into docs\n"
+        f"        run: cp {spec} docs/{spec}\n"
+        if spec else ""
+    )
+    return (
+        "    steps:\n"
+        "      - uses: actions/checkout@v6\n"
+        f"{spec_step}"
+        "      - uses: actions/configure-pages@v5\n"
+        "      - uses: actions/upload-pages-artifact@v4\n"
+        "        with:\n"
+        "          path: docs\n"
+        "      - id: deployment\n"
+        "        uses: actions/deploy-pages@v4\n"
+    )
+
+
+def github_publish_job(branch, spec):
+    """The deploy as a job to add to an existing workflow. The permissions sit on
+    the job, since the workflow's own may be narrower, and the `if:` keeps it to
+    the default branch, since the workflow may run on every branch and pull
+    request. Its change detection is the workflow's to match."""
+    return (
+        "  publish-docs:\n"
+        f"    if: github.ref == 'refs/heads/{branch}'\n"
+        "    runs-on: ubuntu-latest\n"
+        "    permissions:\n"
+        "      pages: write\n"
+        "      id-token: write\n"
+        "    concurrency:\n"
+        "      group: pages\n"
+        "      cancel-in-progress: false\n"
+        "    environment:\n"
+        "      name: github-pages\n"
+        "      url: ${{ steps.deployment.outputs.page_url }}\n"
+        f"{github_steps(spec)}"
+    )
+
+
 def write_ci(repo, host, branch, spec, previews=False):
     """Write the standalone CI file when no workflow exists yet. Returns a
     (path_or_None, note) tuple; note is set when the model must wire the deploy
@@ -359,14 +401,11 @@ def write_ci(repo, host, branch, spec, previews=False):
             names = ", ".join(p.name for p in existing)
             return None, (
                 f"GitHub workflows already exist ({names}). Add a publish-docs "
-                "job to the existing CI rather than a standalone file; see "
-                "references/ci-integration.md."
+                "job to the existing CI rather than a standalone file, matching its "
+                "change detection and action versions; see "
+                "references/ci-integration.md. The job, under `jobs:`:\n\n"
+                + github_publish_job(branch, spec)
             )
-        spec_step = (
-            "      - name: Copy SPEC into docs\n"
-            f"        run: cp {spec} docs/{spec}\n"
-            if spec else ""
-        )
         # The spec lives at the root and is copied in at build time, so a
         # change to it alone has to trigger the deploy too.
         paths = ", ".join(f"'{p}'" for p in (["docs/**"] + ([spec] if spec else [])))
@@ -391,15 +430,7 @@ def write_ci(repo, host, branch, spec, previews=False):
             "      name: github-pages\n"
             "      url: ${{ steps.deployment.outputs.page_url }}\n"
             "    runs-on: ubuntu-latest\n"
-            "    steps:\n"
-            "      - uses: actions/checkout@v6\n"
-            f"{spec_step}"
-            "      - uses: actions/configure-pages@v5\n"
-            "      - uses: actions/upload-pages-artifact@v4\n"
-            "        with:\n"
-            "          path: docs\n"
-            "      - id: deployment\n"
-            "        uses: actions/deploy-pages@v4\n",
+            f"{github_steps(spec)}",
             encoding="utf-8",
         )
         return path, None
@@ -542,17 +573,29 @@ def main():
 
     sidebar_new = seed_sidebar(docs, spec)
     readme_new = seed_readme(docs, name)
-    just_name, just_state = ensure_justfile(repo, spec)
     has_favicon = (docs / "favicon.svg").is_file()
-    ignore_state = ignore_spec_copy(repo, spec)
-    ci_path, ci_note = write_ci(repo, host, branch, spec, args.previews)
+    if replaced:
+        # --force on a site that exists replaces its index.html and nothing
+        # else: the recipe, .gitignore, and CI are the site's as it left them.
+        just_name, just_state, ignore_state, ci_path, ci_note = None, None, None, None, None
+    else:
+        just_name, just_state = ensure_justfile(repo, spec)
+        ignore_state = ignore_spec_copy(repo, spec)
+        ci_path, ci_note = write_ci(repo, host, branch, spec, args.previews)
+    sidebar_text = (docs / "_sidebar.md").read_text(encoding="utf-8", errors="ignore") \
+        if (docs / "_sidebar.md").is_file() else ""
+    spec_unlinked = bool(spec) and not sidebar_new and f"/{spec})" not in sidebar_text \
+        and f"({spec})" not in sidebar_text
 
     # ── Summary ─────────────────────────────────────────────
     print("Created / updated:")
     print(f"  docs/index.html   {'replaced with the current template' if replaced else 'docsify site (theme, day/night toggle, search, copy buttons)'}")
     print(f"  docs/_sidebar.md  {'seeded' if sidebar_new else 'left as-is (already existed)'}")
     print(f"  docs/README.md    {'seeded home page' if readme_new else 'left as-is (already existed)'}")
-    print(f"  {just_name:<17} `just docs` preview recipe ({just_state})")
+    if just_name:
+        print(f"  {just_name:<17} `just docs` preview recipe ({just_state})")
+    else:
+        print("  preview recipe, .gitignore, and CI  left as-is (--force replaces docs/index.html only)")
     if ignore_state == "added":
         print(f"  .gitignore        ignores docs/{spec}, the copy the build makes")
     if ci_path:
@@ -595,6 +638,9 @@ def main():
     if readme_new:
         steps.append("Write docs/README.md, the hub's home page, for end users.")
     steps.append("Add sidebar entries for the hub pages.")
+    if spec_unlinked:
+        steps.append(f"Add a Requirements entry for the spec last in docs/_sidebar.md, which "
+                     f"already existed: `- [Requirements](/{spec})`.")
     if not has_favicon:
         steps.append("Design docs/favicon.svg. It is the browser icon, the sidebar "
                      "logo, and the home page heading icon.")

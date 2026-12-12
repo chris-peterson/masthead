@@ -4,7 +4,15 @@
 
 ### Added
 
+- **A warning when a GitLab Pages job can publish a branch over your live site.** A `pages` job that any branch can run, with no `pages.path_prefix`, replaces what every reader sees when someone runs it on a feature branch. `/masthead:update-docs` now reports such a job (`LINT-13`), and `--check` fails on it. When an agent reads or edits a pipeline with a Pages job, masthead gives it the branch-preview guidance and names the risky job, once per session.
+- **Clearer reports for older and hand-made sites.** `/masthead:update-docs` says when a site carries no stamp, and on an unstamped docsify 4 site it lists the blocks that differ from the template, so you know what to check after the move.
+
 - **A recipe for an interactive chart page.** The docsify recipes cover what a live chart runs into on a hub that the prose pages don't: canvas colors that come out black under the template's `light-dark()` tokens, filters kept in the route's query when docsify ignores query-only changes, a filtered chart that redraws dimmed, and a page that needs to be wider than the content column and to stop its animation when the reader leaves.
+
+### Changed
+
+- **`/masthead:init-docs` and `/masthead:update-docs` stay in the conversation.** Both stop to ask you things, so they no longer offer **Run in background**, where no one could answer.
+- **`/masthead:init-docs` prints the GitHub job to add when a workflow already exists**, as it already did for GitLab. It also reminds you to link the spec when your sidebar was already there, and `--force` on an existing site replaces only `docs/index.html`, leaving your CI, preview recipe, and `.gitignore` alone.
 
 ## 0.6.0
 

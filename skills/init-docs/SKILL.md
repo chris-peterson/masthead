@@ -1,6 +1,7 @@
 ---
 name: init-docs
 disable-model-invocation: true
+background: false
 description: This skill should be used when the user wants a documentation hub for a repo, such as "/masthead:init-docs", "set up a docs site for this repo", "give this project a pages site", "bootstrap docsify here", "init the docs", "publish these docs to GitHub Pages", or "add a docs hub". Scaffolds the hub on the docs engine the user picks (docsify today) with a home page, navigation, search, and a deploy that publishes it on every push, then sorts the repo's existing docs by audience so only end-user pages go in it.
 argument-hint: "[repo path] [engine]"
 ---
