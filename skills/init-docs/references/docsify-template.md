@@ -215,6 +215,10 @@ Mechanics worth preserving when editing:
 
 docsify's core theme renders the fenced block's language as a label via `pre[data-lang]::after`, which sits in the same top-right corner as the copy button. The template hides it (`.markdown-section pre[data-lang]::after { display: none }`) so the corner belongs to the button alone; the language adds little next to syntax highlighting that already conveys it. `data-lang` itself stays on the element (Prism and `docsify-copy-code` both rely on it); only its `::after` label is suppressed.
 
+### Pad the code, not the block
+
+docsify's core theme pins `.markdown-section pre[data-lang]` to `padding: 0 !important` (and its border-radius, font family, font size and line height the same way), and gives the inner `code` the block's real padding: `padding-block: 1.5rem !important; padding-inline: 1.5rem !important`. A site rule that pads the `pre`, say to make room for a label drawn by `pre::before`, has no effect, so the label lands on the first line of code. Put the space on the `pre > code` instead, with `!important`. Its selector already matches core's `:is(.markdown-section pre[data-lang]) > code` specificity, so the site's later rule wins.
+
 ## Readable headings and visible code blocks
 
 Three theme defaults need correcting:
